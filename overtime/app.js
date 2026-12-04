@@ -101,20 +101,53 @@
     const rate = hourlyRate();
     return { first, rest, paidHours: (first * 1.5 + rest * 2) / 60, amount: Math.round(rate * (first * 1.5 + rest * 2) / 60 * 100) / 100 };
   }
-  // Teaching that was never provided is paid at the ordinary rate (100%); everything else is overtime.
+  // Victorian public holidays (Business Victoria), 2026-2027. Any day can be ticked or unticked as a
+  // public holiday when editing an entry, so this list only sets the default.
+  const PUBLIC_HOLIDAYS = new Set([
+    '2026-01-01', '2026-01-26', '2026-03-09', '2026-04-03', '2026-04-04', '2026-04-05', '2026-04-06', '2026-04-25',
+    '2026-06-08', '2026-09-25', '2026-11-03', '2026-12-25', '2026-12-26', '2026-12-28',
+    '2027-01-01', '2027-01-26', '2027-03-08', '2027-03-26', '2027-03-27', '2027-03-28', '2027-03-29', '2027-04-25',
+    '2027-06-14', '2027-09-24', '2027-11-02', '2027-12-25', '2027-12-26', '2027-12-27', '2027-12-28',
+  ]);
+  const isPublicHoliday = (e) => (typeof e.ph === 'boolean' ? e.ph : PUBLIC_HOLIDAYS.has(e.date));
+  const isSunday = (e) => !!e.date && parseDate(e.date).getDay() === 0;
+  // Pay for one entry. Overtime: weekdays and Saturdays 150% for the first 2 hours then 200%;
+  // Sundays 200%; public holidays 250%. Teaching never provided: the ordinary rate (100%).
   function payFor(e) {
-    const m = minutesOf(e);
-    if (e.kind === 'unprovided') {
-      return { first: 0, rest: 0, plain: m, paidHours: m / 60, amount: Math.round(hourlyRate() * m / 60 * 100) / 100 };
-    }
-    return { ...payOf(m), plain: 0 };
+    const m = minutesOf(e), rate = hourlyRate();
+    const flat = (mult, label) => ({ first: 0, rest: 0, plain: 0, paidHours: m * mult / 60,
+      amount: Math.round(rate * m * mult / 60 * 100) / 100, label: `${label}${fmtMins(m)} at ${mult * 100}%` });
+    if (e.kind === 'unprovided') return { ...flat(1, ''), plain: m };
+    if (isPublicHoliday(e)) return flat(2.5, 'Public holiday · ');
+    if (isSunday(e)) return flat(2, 'Sunday · ');
+    const p = payOf(m);
+    return { ...p, plain: 0, label: `${fmtMins(p.first)} at 150%${p.rest ? ` + ${fmtMins(p.rest)} at 200%` : ''}` };
   }
+
+  // Pay periods are fortnights; one ran 16–29 Nov 2026. Claims are due by 9am on the Monday after
+  // the period ends.
+  const PAY_ANCHOR = '2026-11-16';
+  function payPeriod(date) {
+    const a = parseDate(PAY_ANCHOR), d = parseDate(date);
+    const k = Math.floor(Math.round((d - a) / 864e5) / 14);
+    const start = new Date(a); start.setDate(a.getDate() + k * 14);
+    const end = new Date(start); end.setDate(start.getDate() + 13);
+    const due = new Date(end); due.setDate(end.getDate() + 1); due.setHours(9, 0, 0, 0);
+    return { start: isoDate(start), end: isoDate(end), due };
+  }
+  const shortDate = (d) => parseDate(d).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+  const periodText = (p) => `${shortDate(p.start)} – ${shortDate(p.end)}`;
+  const dueText = (p) => `${p.due.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })}, 9am`;
+  // Teaching-not-provided claims can only be made once their 4 weeks are up, so their deadline
+  // follows the pay period they become claimable in, not the teaching date.
+  const claimDate = (e) => (e.kind === 'unprovided' ? holdUntil(e) : e.date);
+  const isLate = (e) => Date.now() > payPeriod(claimDate(e)).due.getTime();
   function sumOf(entries) {
     return entries.reduce((t, e) => {
       const m = minutesOf(e), p = payFor(e);
-      t.mins += m; t.first += p.first; t.rest += p.rest; t.plain += p.plain; t.amount += p.amount; t.count += 1;
+      t.mins += m; t.first += p.first; t.rest += p.rest; t.plain += p.plain; t.paidHours += p.paidHours; t.amount += p.amount; t.count += 1;
       return t;
-    }, { mins: 0, first: 0, rest: 0, plain: 0, amount: 0, count: 0 });
+    }, { mins: 0, first: 0, rest: 0, plain: 0, paidHours: 0, amount: 0, count: 0 });
   }
   const byWhen = (a, b) => (a.date + a.start).localeCompare(b.date + b.start);
   // Kinds of claim. Teaching claims always go on the form as reason 6 (Other).
@@ -271,6 +304,19 @@
       <span class="chev" aria-hidden="true">›</span></button>`;
   }
 
+  // When days are waiting to send: when they're due, or that they're overdue.
+  function deadlineNote(u) {
+    if (!u.length) return '';
+    // The claim due soonest decides the note.
+    const first = [...u].sort((a, b) => claimDate(a).localeCompare(claimDate(b)))[0];
+    const p = payPeriod(claimDate(first));
+    if (u.some(isLate)) {
+      return `<p class="deadline late">Overdue — days from ${esc(periodText(p))} were due ${esc(dueText(p))}. Send them now; you’ll be asked for a reason.</p>`;
+    }
+    const hoursLeft = (p.due - Date.now()) / 36e5;
+    return `<p class="deadline ${hoursLeft < 72 ? 'soon' : ''}">Pay period ${esc(periodText(p))} · claims due <b>${esc(dueText(p))}</b></p>`;
+  }
+
   // Cancelled teaching: a banner for each claim whose 4 weeks are up.
   function dueBanners() {
     return heldDue().map((e) => `<div class="card confirm-card">
@@ -310,6 +356,7 @@
       const u = unsent(), t = sumOf(u);
       return `${installCard()}
         <h2 class="wiz-q" style="margin-top:8px">Overtime Claims</h2>
+        ${deadlineNote(u)}
         ${dueBanners()}
         <div class="choices">
           <button class="choice home-choice" data-act="wiz-begin"><b>Log overtime</b><span>${isRegistrar() ? 'Late finish or teaching time' : 'Add a day of overtime'}</span></button>
@@ -440,7 +487,7 @@
       const m = minutesOf(x), p = payFor(x);
       const label = x.kind === 'unprovided'
         ? 'Teaching not provided · 100%'
-        : `${isTeaching(x) ? 'Overtime now · ' : ''}${fmtMins(p.first)} at 150%${p.rest ? ` + ${fmtMins(p.rest)} at 200%` : ''}`;
+        : `${isTeaching(x) ? 'Overtime now · ' : ''}${p.label}`;
       return `<div class="result ${isHeld(x) ? 'held' : ''}" style="margin:12px 0 0">
           <div><div class="hrs">${fmtMins(m)}</div><div class="split">${label}</div></div>
           <div class="amt">${hourlyRate() ? money(p.amount) : '—'}<small>${!hourlyRate() ? 'set your level in My details' : isHeld(x) ? `from ${esc(fmtDay(holdUntil(x)))}` : 'expected pay, before tax'}</small></div>
@@ -575,6 +622,7 @@
         <div class="reason-chips">${Object.entries(REASONS).map(([n, r]) => `<button type="button" class="chip ${reasonsOf(e.reason).includes(n) ? 'on' : ''}" data-act="edit-reason" data-reason="${n}">${n}. ${esc(r.short)}</button>`).join('')}</div>
         <input type="hidden" name="reason" value="${esc(reasonsOf(e.reason).join(','))}"></div>
       <input name="details" id="details-input" value="${esc(e.details)}" autocomplete="off" maxlength="60" placeholder="Please specify (for Other)" aria-label="Please specify">
+      ${e.kind === 'unprovided' ? '' : `<label class="check"><input type="checkbox" name="ph" ${isPublicHoliday(e) ? 'checked' : ''}><span>Public holiday (paid at 250%)</span></label>`}
       <label class="ot-field"><span>COVID related</span>
         <select name="covid"><option ${e.covid !== 'Yes' ? 'selected' : ''}>No</option><option ${e.covid === 'Yes' ? 'selected' : ''}>Yes</option></select></label>`;
   }
@@ -589,8 +637,8 @@
       r.className = 'result none';
       r.innerHTML = `<div><div class="hrs">—</div><div class="split">${m ? 'Over 16 hours — check the times' : 'Enter your rostered finish and when you left'}</div></div>`;
     } else {
-      const p = payFor(d), rate = hourlyRate();
-      const split = d.kind === 'unprovided' ? `${fmtMins(m)} at 100%` : `${fmtMins(p.first)} at 150%${p.rest ? ` + ${fmtMins(p.rest)} at 200%` : ''}`;
+      const p = payFor({ ...d, ph: d.ph === 'on' }), rate = hourlyRate();
+      const split = p.label;
       r.className = 'result';
       r.innerHTML = `<div><div class="hrs">${fmtMins(m)}</div><div class="split">${split}</div></div>
         <div class="amt">${rate ? money(p.amount) : '—'}<small>${rate ? 'before tax' : 'set your level'}</small></div>`;
@@ -601,9 +649,18 @@
 
   function claimsView() {
     const u = unsent(), t = sumOf(u);
-    const since = isoDate(Date.now() - 13 * 864e5);
-    const fort = sumOf(state.entries.filter((e) => e.date >= since));
-    const sent = state.entries.filter((e) => e.sentAt).sort(byWhen).reverse().slice(0, 30);
+    const now = payPeriod(isoDate(new Date()));
+    const prev = payPeriod(isoDate(parseDate(now.start).getTime() - 864e5));
+    const inPeriod = (p) => state.entries.filter((e) => e.date >= p.start && e.date <= p.end);
+    const periodCard = (title, p) => {
+      const s = sumOf(inPeriod(p));
+      return `<h2 class="section-title">${title} <span class="muted">· ${periodText(p)}</span></h2>
+        <div class="card">
+          <p><b>${fmtMins(s.mins)}</b> over ${s.count} day${s.count === 1 ? '' : 's'}${hourlyRate() && s.count ? ` · <b>${money(s.amount)}</b> before tax` : ''}</p>
+          <p class="muted small" style="margin-top:4px">${s.count ? `${hrs(s.paidHours * 60)} paid hours · ` : ''}Claims due ${dueText(p)}</p>
+        </div>`;
+    };
+    const forms = sentForms();
     const row = (e) => {
       const m = minutesOf(e), p = payFor(e);
       return `<button class="row" data-act="edit" data-id="${esc(e.id)}">
@@ -625,12 +682,56 @@
         : '<div class="list"><div class="empty">Nothing waiting to be sent.</div></div>'}
       ${dueBanners()}
       ${waitingSection()}
-      <h2 class="section-title">Last 14 days</h2>
-      <div class="card">
-        <p><b>${fmtMins(fort.mins)}</b> overtime over ${fort.count} day${fort.count === 1 ? '' : 's'}</p>
-        <p class="muted small" style="margin-top:4px">${hrs(fort.first)} h at 150% + ${hrs(fort.rest)} h at 200%${fort.plain ? ` + ${hrs(fort.plain)} h at 100%` : ''} = ${hrs((fort.first * 1.5 + fort.rest * 2 + fort.plain))} paid hours${hourlyRate() ? ` · <b>${money(fort.amount)}</b> before tax` : ''}</p>
+      ${periodCard('This pay period', now)}
+      ${periodCard('Last pay period', prev)}
+      ${forms.length ? `<h2 class="section-title">Sent forms <span class="muted">· tap to view or save</span></h2>
+        <div class="list">${forms.map((f, i) => {
+          const s = sumOf(f.entries);
+          const first = f.entries[0].date, last = f.entries[f.entries.length - 1].date;
+          return `<button class="row" data-act="sent-form" data-i="${i}">
+            <span class="body"><span class="line1">${first === last ? esc(fmtDay(first)) : `${esc(shortDate(first))} – ${esc(shortDate(last))}`}</span>
+            <span class="line2">${f.entries.length} day${f.entries.length === 1 ? '' : 's'} · ${fmtMins(s.mins)} · sent ${esc(fmtDay(isoDate(f.sentAt)))}</span></span>
+            ${hourlyRate() ? `<span class="small" style="font-weight:600">${money(s.amount)}</span>` : ''}
+            <span class="chev" aria-hidden="true">›</span></button>`;
+        }).join('')}</div>` : ''}`;
+  }
+
+  // Forms already sent (or saved and marked as claimed): the days marked at the same moment form one claim.
+  function sentForms() {
+    const groups = new Map();
+    state.entries.filter((e) => e.sentAt).forEach((e) => {
+      if (!groups.has(e.sentAt)) groups.set(e.sentAt, []);
+      groups.get(e.sentAt).push(e);
+    });
+    return [...groups.entries()]
+      .map(([sentAt, entries]) => ({ sentAt, entries: entries.sort(byWhen) }))
+      .sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+  }
+
+  // A past form: rebuilt from its saved days, to view again or save as a PDF.
+  async function openSentForm(f) {
+    const unit = f.entries[0].sentUnit || '';
+    const lateReason = f.entries[0].lateReason || '';
+    openSheet('Sent form', `
+      <p><b>${f.entries.length} day${f.entries.length === 1 ? '' : 's'}</b> · sent ${esc(fmtDay(isoDate(f.sentAt)))}${unit ? ` · ${esc(unit)}` : ''}</p>
+      ${lateReason ? `<p class="muted small" style="margin-top:4px">Late submission reason: ${esc(lateReason)}</p>` : ''}
+      <div class="list" style="margin-top:12px">${f.entries.map((e) => entryRow(e)).join('')}</div>
+      <div class="choices">
+        <button type="button" class="choice home-choice" data-act="preview-claim" id="past-view" disabled><b>View form</b></button>
+        <button type="button" class="choice home-choice save-later" data-act="save-past" disabled><b>Save / share PDF</b></button>
       </div>
-      ${sent.length ? `<h2 class="section-title">Sent</h2><div class="list">${sent.map(row).join('')}</div>` : ''}`;
+      <p class="muted small center" style="margin-top:10px">Rebuilt from your saved days and current details.</p>`, null);
+    const meta = claimMeta(f.entries, lateReason);
+    pendingSend = { entries: f.entries, meta, file: null, view: 'past', unit, lateReason };
+    try {
+      const bytes = await buildPdf(f.entries, unit);
+      if (!pendingSend || pendingSend.meta !== meta) return;
+      pendingSend.file = new File([bytes], meta.filename, { type: 'application/pdf' });
+      document.querySelectorAll('#past-view, [data-act=save-past]').forEach((b) => { b.disabled = false; });
+    } catch (err) {
+      console.error(err);
+      toast('Could not build the form — check your signal and try again');
+    }
   }
 
   function meView() {
@@ -845,7 +946,9 @@
   }
   const clean = (d) => ({ date: d.date, start: d.start, finish: d.finish, reason: reasonsOf(d.reason).join(','),
     details: hasOther(d.reason) ? String(d.details || '').trim() : '',
-    ...('teaching' in d ? { teaching: String(d.teaching || '').trim() } : {}) });
+    ...('teaching' in d ? { teaching: String(d.teaching || '').trim() } : {}),
+    // Only store a public holiday choice when it differs from the calendar, so the list stays in charge.
+    ...(d.kind !== 'unprovided' ? { ph: (d.ph === 'on') === PUBLIC_HOLIDAYS.has(d.date) ? undefined : d.ph === 'on' } : {}) });
 
   // ---------- the claim form ----------
   let templateBytes = null;
@@ -938,7 +1041,7 @@
 
   // Gmail on iPhone squashes shared text into one paragraph and uses the file name as the subject,
   // so the message is written as sentences that read well either way, and the file is named like a subject.
-  function claimMeta(entries) {
+  function claimMeta(entries, lateReason = '') {
     const st = state.settings;
     const sorted = [...entries].sort(byWhen);
     const first = sorted[0].date, last = sorted[sorted.length - 1].date;
@@ -949,7 +1052,10 @@
     const dates = first === last ? shortDay(first) : `${shortDay(first)} to ${shortDay(last)}`;
     const subject = `Unrostered overtime claim – ${who || 'Doctor'} – ${dates}`;
     // Gmail on iPhone joins these lines into one: "Hello MWU - please see the attached overtime form, Many thanks, Name"
-    const body = `Hello MWU - please see the attached overtime form,\n\nMany thanks,\n${who}`;
+    // Gmail joins the lines: "Hello MWU - please see the attached overtime form. Reason for late submission: … Many thanks, Name"
+    const body = lateReason
+      ? `Hello MWU - please see the attached overtime form.\n\nReason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.\n\nMany thanks,\n${who}`
+      : `Hello MWU - please see the attached overtime form,\n\nMany thanks,\n${who}`;
     const filename = `${subject.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
     return { subject, body, filename, range, total: t };
   }
@@ -961,28 +1067,35 @@
   // Before building the form: which unit goes in the form's Department box.
   function askUnit(entries) {
     const last = state.settings.lastUnit || '';
+    // Days past their pay period's Monday 9am deadline need a reason for late submission.
+    const late = entries.filter(isLate).sort(byWhen);
     const recentUnits = (state.settings.recentUnits || []).filter((x) => x !== last).slice(0, 3);
     openSheet('Claim form', `
       <label class="field"><span>What unit were you working in?</span>
         <input name="unit" value="${esc(last)}" autocapitalize="words" autocomplete="off" placeholder="e.g. Respiratory" enterkeyhint="go"></label>
       ${recentUnits.length ? `<div class="chips" style="margin-top:-4px">${recentUnits.map((x) => `<button type="button" class="chip" data-act="pick-unit" data-unit="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
+      ${late.length ? `<p class="note" style="margin:6px 0 10px">${late.length === entries.length ? 'These days are' : `${late.length} of these days are`} past the claim deadline (${esc(dueText(payPeriod(claimDate(late[0]))))}).</p>
+        <label class="field"><span>Reason for late submission</span>
+          <textarea name="lateReason" rows="2" placeholder="e.g. On leave"></textarea></label>` : ''}
       <button type="submit" class="btn primary huge" style="margin-top:8px">Continue</button>`, (d) => {
       const unit = String(d.unit || '').trim();
       if (!unit) { toast('Enter your unit'); $('#sheet-form [name=unit]')?.focus(); return false; }
+      const lateReason = late.length ? String(d.lateReason || '').trim() : '';
+      if (late.length && !lateReason) { toast('Add a reason for late submission'); $('#sheet-form [name=lateReason]')?.focus(); return false; }
       state.settings.lastUnit = unit;
       state.settings.recentUnits = [unit, ...(state.settings.recentUnits || []).filter((x) => x !== unit)].slice(0, 4);
       save();
-      openSend(entries, unit);
+      openSend(entries, unit, lateReason);
       return false; // keep the sheet open: openSend has replaced its contents
     }, 'Next');
     $('#sheet-save').style.visibility = 'hidden'; // the big Continue button does the same job
     if (!last) setTimeout(() => $('#sheet-form [name=unit]')?.focus(), 80);
   }
 
-  async function openSend(entries, unit = '') {
+  async function openSend(entries, unit = '', lateReason = '') {
     if (!entries.length) { toast('Nothing to send'); return; }
-    const meta = claimMeta(entries);
-    pendingSend = { entries, meta, file: null, view: 'choose', failed: false };
+    const meta = claimMeta(entries, lateReason);
+    pendingSend = { entries, meta, file: null, view: 'choose', failed: false, unit, lateReason };
     openSheet('Claim form', '', null);
     renderSend();
     try {
@@ -1235,6 +1348,15 @@
       }
     },
     'send-view'(el) { if (pendingSend) { pendingSend.view = el.dataset.view; renderSend(); } },
+    'sent-form'(el) { const f = sentForms()[Number(el.dataset.i)]; if (f) openSentForm(f); },
+    // Save a past form again (share sheet on iPhone, download elsewhere) without asking about marking.
+    'save-past'() {
+      const p = pendingSend;
+      if (!p || !p.file) return;
+      if (navigator.canShare && navigator.canShare({ files: [p.file] })) {
+        navigator.share({ files: [p.file], title: p.meta.filename }).catch((e) => { if (e && e.name !== 'AbortError') download(p.file, p.meta.filename); });
+      } else { download(p.file, p.meta.filename); toast('PDF saved'); }
+    },
     // Show the filled-in form before sending. iPhone opens it in its PDF viewer.
     'preview-claim'() {
       const p = pendingSend;
@@ -1252,7 +1374,11 @@
     'mark-sent'() {
       if (!pendingSend) return;
       const now = new Date().toISOString();
-      pendingSend.entries.forEach((e) => { const x = state.entries.find((y) => y.id === e.id); if (x) x.sentAt = now; });
+      // Keep the unit and any late reason with the days, so the form can be rebuilt later from Sent forms.
+      pendingSend.entries.forEach((e) => {
+        const x = state.entries.find((y) => y.id === e.id);
+        if (x) Object.assign(x, { sentAt: now, sentUnit: pendingSend.unit || '', lateReason: pendingSend.lateReason || '' });
+      });
       if (wiz && wiz.step === 5) wiz = null;
       save(); closeSheet(); render(); toast('Marked as sent');
     },

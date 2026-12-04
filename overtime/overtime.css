@@ -238,3 +238,8 @@ body.has-foot main#view { padding-bottom: 160px; }
 .seg-row span { color: var(--muted); font-weight: 600; }
 .seg-del { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--line); color: var(--muted); font-size: 16px; }
 .preview-btn { margin: 12px 0 0; min-height: 46px; }
+
+/* ---------- pay period deadline ---------- */
+.deadline { margin: -4px 4px 14px; font-size: 14px; color: var(--muted); }
+.deadline.soon { color: var(--warn-text); background: var(--warn-soft); border-radius: 10px; padding: 8px 12px; margin: -4px 0 14px; }
+.deadline.late { color: #fff; background: #b3261e; border-radius: 10px; padding: 8px 12px; margin: -4px 0 14px; font-weight: 600; }
