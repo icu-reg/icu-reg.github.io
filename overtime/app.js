@@ -210,7 +210,7 @@
       steps = `<p>Open this page on your iPhone in <b>Safari</b>, then tap ${SHARE_ICON} <b>Share</b> → <b>Add to Home Screen</b>.</p>`;
     }
     return `<div class="welcome install-guide">
-      <img src="icons/icon-180.png" alt="" class="welcome-icon">
+      <img src="icons/clock-180.png" alt="" class="welcome-icon">
       <h2>First, add Overtime Claims to your Home Screen</h2>
       <p class="muted">It then opens like a normal app, works without signal, and keeps your details and overtime saved.</p>
       ${steps}
@@ -809,7 +809,7 @@
     const back = welcomeStep ? '<button class="link" data-act="welcome-back">‹ Back</button>' : '';
     if (welcomeStep === 0) {
       return `<div class="welcome">
-        <img src="icons/icon-180.png" alt="" class="welcome-icon">
+        <img src="icons/clock-180.png" alt="" class="welcome-icon">
         <h2>Overtime Claims</h2>
         <p class="muted">This app aims to make the claiming of overtime as quick and easy as possible.</p>
         ${dots}
