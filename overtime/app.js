@@ -914,7 +914,7 @@
           <li class="addr-step"><span class="n">1</span><div><b>Copy the email address</b></div>
             <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button>
             <span class="addr">${esc(recipient())}</span></li>
-          <li><span class="n">2</span><div><b>Open Outlook</b></div>
+          <li><span class="n">2</span><div><b>Open email</b></div>
             <button type="button" class="btn primary" data-act="share-claim" id="share-btn" ${wait}>${ready ? 'Open' : 'Wait…'}</button></li>
           <li><span class="n">3</span><div><b>Paste the address into “To”</b></div></li>
           <li><span class="n">4</span><div><b>Send</b></div></li>
