@@ -265,3 +265,10 @@ a.btn { text-decoration: none; }
    shorter than the screen (the page extends under the status bar), which left a gap under the tab
    bar. Pinning the page to all four edges always reaches the bottom. */
 body { position: fixed; top: 0; right: 0; bottom: 0; left: 0; height: auto; width: auto; }
+
+/* iPhone Home Screen apps can still leave a strip below the page (the height of the status bar)
+   that the page itself can't reach. The page's outer background paints that strip, so give it the
+   tab bar's colour and make the tab bar solid: the bar then runs to the bottom edge. */
+html { background: var(--card); }
+body { background: var(--bg); }
+.tabbar { background: var(--card); backdrop-filter: none; -webkit-backdrop-filter: none; }
