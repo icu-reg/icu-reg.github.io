@@ -101,28 +101,40 @@
     const rate = hourlyRate();
     return { first, rest, paidHours: (first * 1.5 + rest * 2) / 60, amount: Math.round(rate * (first * 1.5 + rest * 2) / 60 * 100) / 100 };
   }
+  // Teaching that was never provided is paid at the ordinary rate (100%); everything else is overtime.
+  function payFor(e) {
+    const m = minutesOf(e);
+    if (e.kind === 'unprovided') {
+      return { first: 0, rest: 0, plain: m, paidHours: m / 60, amount: Math.round(hourlyRate() * m / 60 * 100) / 100 };
+    }
+    return { ...payOf(m), plain: 0 };
+  }
   function sumOf(entries) {
     return entries.reduce((t, e) => {
-      const m = minutesOf(e), p = payOf(m);
-      t.mins += m; t.first += p.first; t.rest += p.rest; t.amount += p.amount; t.count += 1;
+      const m = minutesOf(e), p = payFor(e);
+      t.mins += m; t.first += p.first; t.rest += p.rest; t.plain += p.plain; t.amount += p.amount; t.count += 1;
       return t;
-    }, { mins: 0, first: 0, rest: 0, amount: 0, count: 0 });
+    }, { mins: 0, first: 0, rest: 0, plain: 0, amount: 0, count: 0 });
   }
   const byWhen = (a, b) => (a.date + a.start).localeCompare(b.date + b.start);
-  // Kinds of overtime. Teaching claims always go on the form as reason 6 (Other).
-  const KINDS = { late: 'Late finish', cancelled: 'Teaching cancelled', missed: 'Missed teaching (clinical load)' };
-  const isTeaching = (e) => e.kind === 'cancelled' || e.kind === 'missed';
-  // Cancelled teaching may still be rescheduled, so it is held for 4 weeks from the teaching date
+  // Kinds of claim. Teaching claims always go on the form as reason 6 (Other).
+  //  late       – stayed past rostered finish (overtime)
+  //  cancelled  – clinical work done during cancelled teaching (overtime, claim now)
+  //  missed     – clinical load kept them from teaching (overtime, claim now)
+  //  unprovided – teaching not provided and not rescheduled (ordinary rate, after 4 weeks)
+  const KINDS = { late: 'Late finish', cancelled: 'Clinical work in cancelled teaching', missed: 'Missed teaching (clinical load)', unprovided: 'Teaching not provided' };
+  const isTeaching = (e) => e.kind === 'cancelled' || e.kind === 'missed' || e.kind === 'unprovided';
+  // Teaching not provided may still be rescheduled, so it is held for 4 weeks from the teaching date
   // and only becomes claimable once the person confirms it was not rescheduled.
   const HOLD_DAYS = 28;
   const holdUntil = (e) => { const d = parseDate(e.date); d.setDate(d.getDate() + HOLD_DAYS); return isoDate(d); };
-  const isHeld = (e) => e.kind === 'cancelled' && !e.confirmed && !e.sentAt;
+  const isHeld = (e) => e.kind === 'unprovided' && !e.confirmed && !e.sentAt;
   const heldDue = () => state.entries.filter((e) => isHeld(e) && isoDate(new Date()) >= holdUntil(e)).sort(byWhen);
   const heldWaiting = () => state.entries.filter((e) => isHeld(e) && isoDate(new Date()) < holdUntil(e)).sort(byWhen);
   const unsent = () => state.entries.filter((e) => !e.sentAt && !isHeld(e)).sort(byWhen);
   // One line describing an entry in lists.
   const entrySummary = (e) => (isTeaching(e)
-    ? `${KINDS[e.kind]}${e.teaching ? `: ${e.teaching}` : ''}`
+    ? `${KINDS[e.kind]}${e.kind === 'unprovided' ? ' (100%)' : ''}${e.teaching ? `: ${e.teaching}` : ''}`
     : `reason ${reasonText(e.reason)}`);
 
   let toastTimer;
@@ -251,7 +263,7 @@
   const STEP_POS = { 1: 1, 2: 2, 3: 3, tname: 4, 4: 4 };
 
   function entryRow(e, extra = '') {
-    const m = minutesOf(e), p = payOf(m);
+    const m = minutesOf(e), p = payFor(e);
     return `<button class="row" data-act="edit" data-id="${esc(e.id)}">
       <span class="body"><span class="line1">${esc(fmtDay(e.date))}</span>
       <span class="line2">${t12(e.start)} to ${t12(e.finish)} · ${fmtMins(m)} · ${esc(entrySummary(e))}${extra}</span></span>
@@ -264,13 +276,13 @@
     return heldDue().map((e) => `<div class="card confirm-card">
         <p class="small muted">${esc(fmtDay(e.date))} · ${t12(e.start)} to ${t12(e.finish)}</p>
         <p style="font-weight:700;margin:2px 0 6px">${esc(e.teaching || 'Teaching')} — 4 weeks are up</p>
-        <p style="margin-bottom:12px">Was it rescheduled to this pay cycle or the next?</p>
+        <p style="margin-bottom:12px">Has the teaching been rescheduled? If not, you can claim the teaching time at your normal rate (100%).</p>
         <div class="btn-row"><button class="btn primary" data-act="held-ok" data-id="${esc(e.id)}">No — claim it</button>
           <button class="btn outline" data-act="held-no" data-id="${esc(e.id)}">Yes — remove</button></div>
       </div>`).join('');
   }
   const waitingSection = () => (heldWaiting().length
-    ? `<h2 class="section-title">Waiting 4 weeks <span class="muted">· cancelled teaching</span></h2>
+    ? `<h2 class="section-title">Waiting 4 weeks <span class="muted">· teaching not provided</span></h2>
       <div class="list">${heldWaiting().map((e) => entryRow(e, ` · claim from ${esc(fmtDay(holdUntil(e)))}`)).join('')}</div>`
     : '');
 
@@ -315,11 +327,13 @@
           <button class="choice kind-choice" data-act="wiz-kind" data-kind="missed"><b>Couldn’t attend teaching</b><span>Clinical load kept you from teaching time</span></button>
         </div>`;
     }
-    if (w.step === 'q-cancelled') return `${plainHead('Was the teaching cancelled?')}${yesNo('cancelled')}`;
-    if (w.step === 'q-clinical') return `${plainHead('Were you unable to attend teaching because of clinical load?')}${yesNo('clinical')}`;
+    if (w.step === 'q-clinwork') {
+      return `${plainHead('Did you have to do clinical work during that teaching time instead?')}${yesNo('clinwork')}
+        <p class="muted small" style="margin:12px 4px 0">If yes, that time is claimed as overtime in this pay cycle.</p>`;
+    }
     if (w.step === 'q-resched') {
-      return `${plainHead('Was it rescheduled to this pay cycle or the next?')}${yesNo('resched', 'Yes', 'No / not yet')}
-        <p class="muted small" style="margin:12px 4px 0">If it hasn’t been rescheduled yet, the claim is held for 4 weeks from the teaching date. The app will then ask you to confirm before it can be sent.</p>`;
+      return `${plainHead('Was the teaching rescheduled?')}${yesNo('resched', 'Yes', 'No / not yet')}
+        <p class="muted small" style="margin:12px 4px 0">If it isn’t rescheduled within 4 weeks, the teaching time can be claimed at your normal rate (100%) in the next pay cycle. The app will remind you when the 4 weeks are up.</p>`;
     }
     if (w.step === 'not-eligible') {
       return `<div class="done">
@@ -398,28 +412,35 @@
         ${picked.includes('6') ? `<input class="big-input" data-wiz="details" value="${esc(w.details)}" maxlength="60" placeholder="Please specify “Other” (goes on the form)" aria-label="Please specify">` : ''}
         ${picked.length ? foot(`<button class="btn primary huge" data-act="wiz-log">${teaching ? 'Log this teaching time' : `Log this day${picked.length > 1 ? ` · reasons ${picked.join(', ')}` : ''}`}</button>`) : ''}`;
     }
-    // step 5: logged
-    const e = state.entries.find((x) => x.id === w.loggedId);
+    // step 5: logged (a teaching log can create an overtime claim and a held "not provided" claim)
+    const logged = (w.loggedIds || [w.loggedId]).map((id) => state.entries.find((x) => x.id === id)).filter(Boolean);
     const u = unsent(), t = sumOf(u);
-    if (!e) { wiz = newWiz(); return logView(); }
-    const m = minutesOf(e), p = payOf(m);
-    const held = isHeld(e);
+    if (!logged.length) { wiz = newWiz(); return logView(); }
+    const e = logged[0];
+    const held = logged.every(isHeld);
+    const box = (x) => {
+      const m = minutesOf(x), p = payFor(x);
+      const label = x.kind === 'unprovided'
+        ? 'Teaching not provided · 100%'
+        : `${isTeaching(x) ? 'Overtime now · ' : ''}${fmtMins(p.first)} at 150%${p.rest ? ` + ${fmtMins(p.rest)} at 200%` : ''}`;
+      return `<div class="result ${isHeld(x) ? 'held' : ''}" style="margin:12px 0 0">
+          <div><div class="hrs">${fmtMins(m)}</div><div class="split">${label}</div></div>
+          <div class="amt">${hourlyRate() ? money(p.amount) : '—'}<small>${!hourlyRate() ? 'set your level in My details' : isHeld(x) ? `from ${esc(fmtDay(holdUntil(x)))}` : 'expected pay, before tax'}</small></div>
+        </div>`;
+    };
     return `<div class="done">
         <div class="tick" aria-hidden="true">✓</div>
         <h2 class="wiz-q" style="text-align:center">${held ? 'Saved — check back in 4 weeks' : isTeaching(e) ? 'Teaching time logged' : 'Day logged'}</h2>
         <p class="center muted">${esc(fmtDay(e.date))} · ${t12(e.start)} to ${t12(e.finish)}${isTeaching(e) && e.teaching ? ` · ${esc(e.teaching)}` : ''}</p>
-        <div class="result" style="margin:16px 0">
-          <div><div class="hrs">${fmtMins(m)}</div><div class="split">${fmtMins(p.first)} at 150%${p.rest ? ` + ${fmtMins(p.rest)} at 200%` : ''}</div></div>
-          <div class="amt">${hourlyRate() ? money(p.amount) : '—'}<small>${hourlyRate() ? 'expected pay, before tax' : 'set your level in My details'}</small></div>
-        </div>
-        ${held ? `<p class="note" style="margin-bottom:12px">Cancelled teaching can only be claimed if it isn’t rescheduled. From <b>${esc(fmtDay(holdUntil(e)))}</b> the app will ask you to confirm, then it will be ready to send.</p>` : ''}
+        ${logged.map(box).join('')}
+        ${logged.some(isHeld) ? `<p class="note" style="margin:12px 0">On <b>${esc(fmtDay(holdUntil(logged.find(isHeld))))}</b> the app will ask if it was rescheduled. If not, the 100% claim goes on your next form.</p>` : '<div style="height:12px"></div>'}
         ${u.length > 1 || (held && u.length) ? `<p class="center small muted" style="margin-bottom:12px">${u.length} day${u.length === 1 ? '' : 's'} ready to send · ${fmtMins(t.mins)}${hourlyRate() ? ` · ${money(t.amount)}` : ''}</p>` : ''}
         <p class="center"><button class="link small" data-act="wiz-undo">Undo — remove this ${isTeaching(e) ? 'entry' : 'day'}</button></p>
         ${foot(held
-          ? `${u.length ? `<button class="btn primary huge" data-act="send-all">Create &amp; send claim form (${u.length} day${u.length === 1 ? '' : 's'})</button>` : ''}
+          ? `${u.length ? '<button class="btn primary huge" data-act="send-all">Create &amp; send claim form</button>' : ''}
              <button class="btn ${u.length ? 'soft' : 'primary huge'}" data-act="wiz-more">Enter more overtime</button>
              <button class="btn outline" data-act="wiz-home">Done</button>`
-          : `<button class="btn primary huge" data-act="send-all">Create &amp; send claim form${u.length > 1 ? ` (${u.length} days)` : ''}</button>
+          : `<button class="btn primary huge" data-act="send-all">Create &amp; send claim form</button>
              <button class="btn soft" data-act="wiz-more">Enter more overtime</button>`)}
       </div>`;
   }
@@ -431,6 +452,7 @@
     const w = wiz, bits = [], pos = STEP_POS[w.step] || 0;
     const teaching = isTeaching(w);
     if (teaching) bits.push(w.kind === 'cancelled' ? 'Teaching cancelled' : 'Missed teaching');
+    if (teaching && w.rescheduled === false) bits.push('not rescheduled');
     if (w.date) bits.push(fmtDay(w.date));
     if (pos > 2 && w.start) bits.push(teaching ? `from ${t12(w.start)}` : `rostered ${t12(w.start)}`);
     if (pos > 3 && w.finish) bits.push(teaching ? `to ${t12(w.finish)}` : `finished ${t12(w.finish)}`);
@@ -453,18 +475,35 @@
     wizGo(isTeaching(wiz) ? 'tname' : 4);
   }
   function wizNotEligible(why) { wiz.whyNot = why; wizGo('not-eligible'); }
+  // After "Which teaching?": ask the clinical reason only if there was clinical work to claim.
+  function afterTeachingName() {
+    if (wiz.clinicalWork) wizGo(4); else wizLog();
+  }
   function wizLog() {
-    if (!reasonsOf(wiz.reason).length) { toast('Choose a reason'); return; }
-    if (hasOther(wiz.reason) && !wiz.details.trim()) { toast('Please specify “Other”'); $('[data-wiz=details]')?.focus(); return; }
-    const kind = KINDS[wiz.kind] ? wiz.kind : 'late';
-    const entry = { id: uid(), kind, date: wiz.date, start: wiz.start, finish: wiz.finish, reason: reasonsOf(wiz.reason).join(','),
-      details: hasOther(wiz.reason) ? wiz.details.trim() : '', covid: 'No', sentAt: null };
-    if (kind !== 'late') entry.teaching = wiz.teaching.trim();
-    if (kind === 'cancelled') entry.confirmed = false;
-    state.entries.push(entry);
-    if (kind === 'late') state.settings.lastStart = entry.start;
+    const kind = KINDS[wiz.kind] && wiz.kind !== 'unprovided' ? wiz.kind : 'late';
+    const teaching = kind !== 'late';
+    const overtime = !teaching || wiz.clinicalWork;
+    if (overtime) {
+      if (!reasonsOf(wiz.reason).length) { toast('Choose a reason'); return; }
+      if (hasOther(wiz.reason) && !wiz.details.trim()) { toast('Please specify “Other”'); $('[data-wiz=details]')?.focus(); return; }
+    }
+    const base = { date: wiz.date, start: wiz.start, finish: wiz.finish, covid: 'No', sentAt: null };
+    const made = [];
+    if (overtime) {
+      const entry = { id: uid(), kind, ...base, reason: reasonsOf(wiz.reason).join(','), details: hasOther(wiz.reason) ? wiz.details.trim() : '' };
+      if (teaching) entry.teaching = wiz.teaching.trim();
+      made.push(entry);
+    }
+    // Teaching not rescheduled: a separate claim at the ordinary rate, held for 4 weeks.
+    if (teaching && wiz.rescheduled === false) {
+      made.push({ id: uid(), kind: 'unprovided', cause: kind, ...base, reason: '', details: '', teaching: wiz.teaching.trim(), confirmed: false });
+    }
+    if (!made.length) { wizNotEligible('Teaching that was rescheduled, with no clinical work in its place, can’t be claimed.'); return; }
+    state.entries.push(...made);
+    if (kind === 'late') state.settings.lastStart = wiz.start;
     save();
-    wiz.loggedId = entry.id;
+    wiz.loggedIds = made.map((x) => x.id);
+    wiz.loggedId = made[0].id;
     wizGo(5);
   }
 
@@ -478,8 +517,9 @@
       </div>
       ${isTeaching(e) ? `<label class="ot-field"><span>${esc(KINDS[e.kind])} — which teaching?</span>
         <input name="teaching" value="${esc(e.teaching)}" maxlength="50" autocapitalize="words" autocomplete="off"></label>` : ''}
+      <input type="hidden" name="kind" value="${esc(e.kind || 'late')}">
       <div class="result" id="result"></div>
-      <div class="ot-field"><span>Reasons (tap all that apply)</span>
+      <div class="ot-field" ${e.kind === 'unprovided' ? 'hidden' : ''}><span>${isTeaching(e) ? 'Clinical work (tap all that apply)' : 'Reasons (tap all that apply)'}</span>
         <div class="reason-chips">${Object.entries(REASONS).map(([n, r]) => `<button type="button" class="chip ${reasonsOf(e.reason).includes(n) ? 'on' : ''}" data-act="edit-reason" data-reason="${n}">${n}. ${esc(r.short)}</button>`).join('')}</div>
         <input type="hidden" name="reason" value="${esc(reasonsOf(e.reason).join(','))}"></div>
       <input name="details" id="details-input" value="${esc(e.details)}" autocomplete="off" maxlength="60" placeholder="Please specify (for Other)" aria-label="Please specify">
@@ -497,8 +537,8 @@
       r.className = 'result none';
       r.innerHTML = `<div><div class="hrs">—</div><div class="split">${m ? 'Over 16 hours — check the times' : 'Enter your rostered finish and when you left'}</div></div>`;
     } else {
-      const p = payOf(m), rate = hourlyRate();
-      const split = `${fmtMins(p.first)} at 150%${p.rest ? ` + ${fmtMins(p.rest)} at 200%` : ''}`;
+      const p = payFor(d), rate = hourlyRate();
+      const split = d.kind === 'unprovided' ? `${fmtMins(m)} at 100%` : `${fmtMins(p.first)} at 150%${p.rest ? ` + ${fmtMins(p.rest)} at 200%` : ''}`;
       r.className = 'result';
       r.innerHTML = `<div><div class="hrs">${fmtMins(m)}</div><div class="split">${split}</div></div>
         <div class="amt">${rate ? money(p.amount) : '—'}<small>${rate ? 'before tax' : 'set your level'}</small></div>`;
@@ -513,7 +553,7 @@
     const fort = sumOf(state.entries.filter((e) => e.date >= since));
     const sent = state.entries.filter((e) => e.sentAt).sort(byWhen).reverse().slice(0, 30);
     const row = (e) => {
-      const m = minutesOf(e), p = payOf(m);
+      const m = minutesOf(e), p = payFor(e);
       return `<button class="row" data-act="edit" data-id="${esc(e.id)}">
         <span class="time">${esc(ddmm(e.date))}</span>
         <span class="body"><span class="line1">${esc(e.start)} – ${esc(e.finish)} · ${fmtMins(m)}</span>
@@ -536,7 +576,7 @@
       <h2 class="section-title">Last 14 days</h2>
       <div class="card">
         <p><b>${fmtMins(fort.mins)}</b> overtime over ${fort.count} day${fort.count === 1 ? '' : 's'}</p>
-        <p class="muted small" style="margin-top:4px">${hrs(fort.first)} h at 150% + ${hrs(fort.rest)} h at 200% = ${hrs((fort.first * 1.5 + fort.rest * 2))} paid hours${hourlyRate() ? ` · <b>${money(fort.amount)}</b> before tax` : ''}</p>
+        <p class="muted small" style="margin-top:4px">${hrs(fort.first)} h at 150% + ${hrs(fort.rest)} h at 200%${fort.plain ? ` + ${hrs(fort.plain)} h at 100%` : ''} = ${hrs((fort.first * 1.5 + fort.rest * 2 + fort.plain))} paid hours${hourlyRate() ? ` · <b>${money(fort.amount)}</b> before tax` : ''}</p>
       </div>
       ${sent.length ? `<h2 class="section-title">Sent</h2><div class="list">${sent.map(row).join('')}</div>` : ''}`;
   }
@@ -746,7 +786,7 @@
     if (!d.start || !d.finish) return 'Enter both times';
     if (!minutesOf(d)) return 'Check the times';
     if (minutesOf(d) > 16 * 60) return 'That is over 16 hours — check the times';
-    if (!reasonsOf(d.reason).length) return 'Choose at least one reason';
+    if (d.kind !== 'unprovided' && !reasonsOf(d.reason).length) return 'Choose at least one reason';
     if (hasOther(d.reason) && !String(d.details || '').trim()) return 'Please specify the reason for “Other”';
     if ('teaching' in d && !String(d.teaching || '').trim()) return 'Enter which teaching';
     return '';
@@ -799,7 +839,7 @@
           text(`DateRow${r}`, ddmm(e.date), 11);
           // Teaching claims always go in as reason 6 (Other), explained in the "Please specify" box.
           pick(`Dropdown${r}`, isTeaching(e) ? '6' : (reasonText(e.reason) || '1'));
-          text(`Patient UR NumberRow${r}`, isTeaching(e) ? (e.kind === 'cancelled' ? 'Teaching cancelled' : 'Missed teaching') : '', 8);
+          text(`Patient UR NumberRow${r}`, ({ cancelled: 'Teaching cancelled', missed: 'Missed teaching', unprovided: 'Teaching not provided' })[e.kind] || '', 8);
           text(`Start timeRow${r}`, e.start, 11);
           text(`Finish timeRow${r}`, e.finish, 11);
           pick(`Dropdown${r + 6}`, e.covid === 'Yes' ? 'Yes' : 'No');
@@ -809,14 +849,16 @@
       }
       const clinical = (e) => reasonsOf(e.reason).map((n) => (n === '6' && e.details ? e.details : REASONS[n].short.toLowerCase())).join(', ');
       const other = chunk.map((e) => {
-        if (e.kind === 'cancelled') return `${ddmm(e.date)}: ${e.teaching || 'Teaching'} – teaching cancelled; clinical work (${clinical(e)})`;
+        if (e.kind === 'unprovided') return `${ddmm(e.date)}: ${e.teaching || 'Teaching'} – ${e.cause === 'missed' ? 'missed' : 'cancelled'}, not rescheduled within 4 weeks; teaching time at ordinary rate`;
+        if (e.kind === 'cancelled') return `${ddmm(e.date)}: ${e.teaching || 'Teaching'} – teaching cancelled; clinical work instead (${clinical(e)})`;
         if (e.kind === 'missed') return `${ddmm(e.date)}: ${e.teaching || 'Teaching'} – missed due to clinical load (${clinical(e)})`;
         return hasOther(e.reason) && e.details ? `${ddmm(e.date)}: ${e.details}` : '';
       }).filter(Boolean);
       // One entry per line; the box holds about three lines at 8pt, more when smaller.
       const OTHER_FIELD = 'Other must be authorised as per the JMS unrostered overtime guideline Please specify';
       form.getTextField(OTHER_FIELD).enableMultiline();
-      text(OTHER_FIELD, other.join('\n'), other.length <= 3 ? 8 : other.length <= 4 ? 6.5 : 5);
+      // The box is about 28pt tall: shrink the text so every line fits.
+      text(OTHER_FIELD, other.join('\n'), other.length <= 3 ? 8 : Math.max(4, Math.floor(28 / (other.length * 1.2) * 10) / 10));
       text('Name', st.name, 11);
       text('Employee1', st.employeeId, 11);
       text('Department', unit || [...new Set(chunk.map(unitOf).filter(Boolean))].join(', '), 11);
@@ -1008,22 +1050,21 @@
       wiz.kind = el.dataset.kind;
       // Teaching times are separate from rostered finishes, so don't carry the last rostered finish over.
       wiz.start = wiz.kind === 'late' ? (state.settings.lastStart || '17:00') : '';
-      wizGo(wiz.kind === 'cancelled' ? 'q-cancelled' : 1);
+      // Missed teaching is always clinical work (overtime); cancelled teaching asks.
+      wiz.clinicalWork = wiz.kind === 'missed';
+      wiz.rescheduled = null;
+      wizGo(wiz.kind === 'cancelled' ? 'q-clinwork' : wiz.kind === 'missed' ? 'q-resched' : 1);
     },
     'wiz-answer'(el) {
       const yes = el.dataset.a === 'yes';
-      if (el.dataset.q === 'cancelled') { wizGo(yes ? 'q-resched' : 'q-clinical'); return; }
-      if (el.dataset.q === 'clinical') {
-        if (yes) { wiz.kind = 'missed'; wizGo(1); }
-        else wizNotEligible('Teaching that went ahead can only be claimed if clinical load stopped you from attending.');
-        return;
-      }
+      if (el.dataset.q === 'clinwork') { wiz.clinicalWork = yes; wizGo('q-resched'); return; }
       if (el.dataset.q === 'resched') {
-        if (yes) wizNotEligible('Teaching that was rescheduled to this pay cycle or the next can’t be claimed.');
+        wiz.rescheduled = yes;
+        if (yes && !wiz.clinicalWork) wizNotEligible('Teaching that was rescheduled, with no clinical work in its place, can’t be claimed.');
         else wizGo(1);
       }
     },
-    'wiz-teach-pick'(el) { wiz.teaching = el.dataset.teaching; wiz.otherTeaching = false; wizGo(4); },
+    'wiz-teach-pick'(el) { wiz.teaching = el.dataset.teaching; wiz.otherTeaching = false; afterTeachingName(); },
     'wiz-teach-other'() {
       wiz.otherTeaching = true;
       if (TEACHING_TYPES.includes(wiz.teaching)) wiz.teaching = '';
@@ -1031,7 +1072,7 @@
     },
     'wiz-tname-next'() {
       if (!(wiz.teaching || '').trim()) { toast('Enter which teaching'); $('[data-wiz=teaching]')?.focus(); return; }
-      wizGo(4);
+      afterTeachingName();
     },
     'wiz-home'() { wiz = null; render(); scrollTop(); },
     'held-ok'(el) {
@@ -1039,7 +1080,7 @@
       if (e) { e.confirmed = true; save(); render(); toast('Ready to claim'); }
     },
     'held-no'(el) {
-      if (!confirm('Remove this teaching claim? Rescheduled teaching can’t be claimed.')) return;
+      if (!confirm('Remove this claim? Teaching that has been rescheduled can’t be claimed.')) return;
       state.entries = state.entries.filter((x) => x.id !== el.dataset.id);
       save(); render(); toast('Removed');
     },
@@ -1089,14 +1130,14 @@
       if (wiz.step === 'tname' && wiz.otherTeaching) { wiz.otherTeaching = false; render(); return; }
       const prev = wiz.hist.length ? wiz.hist.pop() : 0;
       // Going back past a yes/no question resets a changed kind (e.g. cancelled → missed).
-      if (prev === 'q-clinical' || prev === 'q-resched' || prev === 'q-cancelled') wiz.kind = 'cancelled';
       if (prev === 'type') wiz.kind = '';
       wiz.step = prev; render(); scrollTop();
     },
     'wiz-more'() { wiz = newWiz(); wizGo('type'); },
     'pick-unit'(el) { const i = $('#sheet-form [name=unit]'); if (i) i.value = el.dataset.unit; },
     'wiz-undo'() {
-      state.entries = state.entries.filter((x) => x.id !== wiz.loggedId);
+      const ids = wiz.loggedIds || [wiz.loggedId];
+      state.entries = state.entries.filter((x) => !ids.includes(x.id));
       save(); wiz = newWiz(); render(); scrollTop(); toast('Removed');
     },
     'send-all'() {
