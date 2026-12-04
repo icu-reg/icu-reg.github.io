@@ -1,5 +1,7 @@
 # On-Call Log
 
+Live at **https://icu-reg.github.io/** (Overtime Claims: **https://icu-reg.github.io/overtime/**).
+
 A small iPhone-friendly web app for logging calls while on call and producing a PDF to send in to work.
 
 - **Start on-call / End on-call** marks each on-call period.
@@ -35,7 +37,7 @@ repository **Settings → Pages → Deploy from a branch**, choose the branch an
 
 # Overtime Claims (`/overtime/`)
 
-A second app for logging unrostered overtime and emailing the Alfred Health *Unrostered Overtime Claim Form*.
+Live at **https://icu-reg.github.io/overtime/**. A second app for logging unrostered overtime and emailing the Alfred Health *Unrostered Overtime Claim Form*.
 
 - **First open:** opened in a browser, it first shows step-by-step instructions to add it to the Home Screen (on iPhone the Home Screen app keeps its own storage, so setting up in Safari first would mean doing it twice). It can be skipped.
 - **Set up once:** where you work (Bayside Health - Alfred for now, with a link to email a suggestion for other hospitals), name, level with its payslip pay code (Intern HM11, HMO 2–3 HM12–13, Registrar 1–6+ HM25–30) and a finger-drawn signature, then a "Setup complete" page.
