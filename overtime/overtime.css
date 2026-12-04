@@ -153,3 +153,23 @@
 body.has-foot main { padding-bottom: calc(var(--tabbar-h, 80px) + 150px); }
 .choice.manual { border-style: dashed; }
 body.has-foot #toast { bottom: calc(var(--tabbar-h, 80px) + 150px); }
+
+/* ---------- landing, time grid, send steps ---------- */
+.home-choice { flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; min-height: 96px; padding: 16px 18px; }
+.home-choice b { font-size: 22px; }
+.home-choice:first-child { background: var(--accent); border-color: transparent; }
+.home-choice:first-child b, .home-choice:first-child span { color: var(--accent-text); }
+.time-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.time-grid .choice { justify-content: center; min-height: 58px; }
+.time-grid .choice b { font-size: 20px; }
+.time-grid .choice.wide { grid-column: 1 / -1; justify-content: space-between; }
+
+.send-steps { list-style: none; margin: 14px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.send-steps li { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; min-height: 60px; }
+.send-steps .n { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
+.send-steps li > div { flex: 1; min-width: 0; }
+.send-steps b { display: block; font-size: 16px; }
+.send-steps small { display: block; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.send-steps .btn { flex: none; width: auto; min-height: 42px; padding: 8px 16px; margin: 0; }
+.send-steps .btn.copied { background: var(--accent); color: var(--accent-text); }
+.welcome.done h2 { margin-top: 8px; }

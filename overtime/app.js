@@ -12,7 +12,7 @@
   // full pay period on or after 1 March 2025. Hourly rate = weekly rate / ordinary weekly hours.
   const RATES_FROM = '1 March 2025';
   const LEVELS = [
-    ['intern', 'Intern (HMO Year 1)', 1638.49, 38],
+    ['intern', 'Intern', 1638.49, 38],
     ['hmo2', 'HMO Year 2', 1742.45, 38],
     ['hmo3', 'HMO Year 3', 1888.94, 38],
     ['reg1', 'Registrar Year 1', 2481.70, 43],
@@ -158,13 +158,8 @@
     measureTabbar();
   }
 
-  const ROLES = ['Intern', 'HMO', 'Registrar'];
-  const defaultRole = () => {
-    const l = state.settings.level || '';
-    return l.startsWith('reg') ? 'Registrar' : l === 'intern' ? 'Intern' : 'HMO';
-  };
-  const unitOf = (e) => e.unit || state.settings.department || '';
-  const roleOf = (e) => e.role || defaultRole();
+  // Entries logged before unit and role were dropped may still carry a unit.
+  const unitOf = (e) => e.unit || '';
   // "17:00" -> "5pm", "17:45" -> "5:45pm"
   const t12 = (t) => {
     const [h, m] = String(t).split(':').map(Number);
@@ -176,74 +171,82 @@
 
   function newWiz() {
     return {
-      step: 1, date: '', start: state.settings.lastStart || '17:00', finish: '', reason: '', details: '',
-      unit: state.settings.lastUnit || state.settings.department || '', role: state.settings.lastRole || defaultRole(), loggedId: null,
+      step: 0, date: '', start: state.settings.lastStart || '17:00', finish: '', reason: '', details: '', loggedId: null,
     };
   }
 
   // ---------- step-by-step log ----------
+  const BASE_STARTS = ['08:30', '12:00', '13:00', '17:00', '17:30', '18:00', '21:30'];
+  const addMins = (t, min) => {
+    const [h, m] = t.split(':').map(Number);
+    const x = ((h * 60 + m + min) % 1440 + 1440) % 1440;
+    return `${pad(Math.floor(x / 60))}:${pad(x % 60)}`;
+  };
+
   function logView() {
     if (!wiz) wiz = newWiz();
     const w = wiz;
     const head = (n, q) => `<div class="wiz-head">
-        ${n > 1 ? '<button class="link" data-act="wiz-back">‹ Back</button>' : '<span></span>'}
-        <span class="wiz-dots" aria-label="Step ${n} of 5">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>
+        <button class="link" data-act="wiz-back">‹ Back</button>
+        <span class="wiz-dots" aria-label="Step ${n} of 4">${[1, 2, 3, 4].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>
       </div>
       ${n > 1 ? `<p class="wiz-sofar">${esc(soFar())}</p>` : ''}
       <h2 class="wiz-q">${q}</h2>`;
 
+    if (w.step === 0) {
+      const u = unsent(), t = sumOf(u);
+      return `${installCard()}
+        <h2 class="wiz-q" style="margin-top:8px">Overtime Claims</h2>
+        <div class="choices">
+          <button class="choice home-choice" data-act="wiz-begin"><b>Log overtime</b><span>Add a day of overtime</span></button>
+          <button class="choice home-choice" data-act="send-all"><b>Fill out overtime form</b><span>${u.length ? `${u.length} day${u.length === 1 ? '' : 's'} ready · ${fmtMins(t.mins)}${hourlyRate() ? ` · ${money(t.amount)}` : ''}` : 'Nothing logged yet'}</span></button>
+        </div>`;
+    }
     if (w.step === 1) {
       const today = isoDate(new Date());
       const day = (off) => isoDate(Date.now() + off * 864e5);
-      return `${installCard()}${head(1, 'Which day?')}
+      return `${head(1, 'Which day?')}
         <div class="choices">
           ${[['Today', 0], ['Yesterday', -1], ['Day before', -2]].map(([label, off]) => `<button class="choice" data-act="wiz-date" data-date="${day(off)}"><b>${label}</b><span>${esc(fmtDay(day(off)))}</span></button>`).join('')}
           <label class="choice picker"><b>Pick a date</b><span>Opens the calendar</span>
             <input type="date" data-wiz-pick="date" max="${today}" aria-label="Pick a date"></label>
-        </div>
-        ${pendingBar()}`;
+        </div>`;
     }
     if (w.step === 2) {
       if (w.manualStart) {
         return `${head(2, 'Rostered finish time?')}
           <input type="time" class="big-time" data-wiz="start" value="${esc(w.start)}" aria-label="Rostered finish">
-          <p class="center muted small" style="margin-top:10px">Tap the time to change it, then Next.</p>
+          <p class="center muted small" style="margin-top:10px">Tap the time to change it, then Next. It will be added to your choices.</p>
           ${foot('<button class="btn primary huge" data-act="wiz-next">Next</button>')}`;
       }
+      const times = [...new Set([...BASE_STARTS, ...(state.settings.customStarts || [])])].sort();
       return `${head(2, 'Rostered finish time?')}
-        <div class="choices">
-          ${['08:30', '17:00', '17:30', '18:00', '21:30'].map((t) => `<button class="choice row-choice" data-act="wiz-start" data-time="${t}"><b>${t12(t)}</b>${t === state.settings.lastStart ? '<span>Last used</span>' : ''}</button>`).join('')}
-          <button class="choice row-choice manual" data-act="wiz-manual-start"><b>Manual</b><span>Enter a time</span></button>
+        <div class="time-grid">
+          ${times.map((t) => `<button class="choice" data-act="wiz-start" data-time="${t}"><b>${t12(t)}</b></button>`).join('')}
+          <button class="choice manual wide" data-act="wiz-manual-start"><b>Manual</b><span>Enter a time</span></button>
         </div>`;
     }
     if (w.step === 3) {
-      const isToday = w.date === isoDate(new Date());
-      const ago = (min) => hhmm(Date.now() - min * 60000);
+      if (w.manualFinish) {
+        return `${head(3, 'When did you actually finish?')}
+          <input type="time" class="big-time" data-wiz="finish" value="${esc(w.finish)}" aria-label="Actual finish">
+          <p class="center muted small" style="margin-top:10px">Tap the time to change it, then Next.</p>
+          ${foot('<button class="btn primary huge" data-act="wiz-finish-typed">Next</button>')}`;
+      }
       return `${head(3, 'When did you actually finish?')}
-        ${isToday && !w.manualFinish ? `<div class="choices">
-          ${[['Now', 0], ['15 min ago', 15], ['30 min ago', 30], ['45 min ago', 45], ['1 hour ago', 60]].map(([label, min]) => `<button class="choice row-choice" data-act="wiz-finish" data-time="${ago(min)}"><b>${label}</b><span>${t12(ago(min))}</span></button>`).join('')}
-          <button class="choice row-choice manual" data-act="wiz-manual-finish"><b>Pick a time</b><span>Enter a time</span></button>
-        </div>`
-        : `<input type="time" class="big-time" data-wiz="finish" value="${esc(w.finish || (isToday ? hhmm(new Date()) : ''))}" aria-label="Actual finish">
-           <p class="center muted small" style="margin-top:10px">Tap the time to change it, then Next.</p>
-           ${foot('<button class="btn primary huge" data-act="wiz-finish-typed">Next</button>')}`}`;
+        <div class="choices">
+          ${[15, 30, 45, 60].map((min) => `<button class="choice row-choice" data-act="wiz-finish" data-time="${addMins(w.start, min)}"><b>${min} mins late</b><span>${t12(addMins(w.start, min))}</span></button>`).join('')}
+          <button class="choice row-choice manual" data-act="wiz-manual-finish"><b>Manual</b><span>Enter a time</span></button>
+        </div>`;
     }
     if (w.step === 4) {
       return `${head(4, 'Reason for overtime?')}
         <div class="choices">${Object.entries(REASONS).map(([n, r]) => `<button class="choice reason-choice ${w.reason === n ? 'on' : ''}" data-act="wiz-reason" data-reason="${n}">
-          <b class="num">${n}</b><span><b>${esc(r.short)}${r.approval ? '<em>Needs sign-off</em>' : '<em class="ok">No approval</em>'}</b>${esc(r.desc)}</span></button>`).join('')}</div>
+          <b class="num">${n}</b><span><b>${esc(r.short)}</b>${esc(r.desc)}</span></button>`).join('')}</div>
         ${w.reason === '6' ? `<input class="big-input" data-wiz="details" value="${esc(w.details)}" maxlength="60" placeholder="Please specify (goes on the form)" aria-label="Please specify">
-          ${foot('<button class="btn primary huge" data-act="wiz-next">Next</button>')}` : ''}`;
+          ${foot('<button class="btn primary huge" data-act="wiz-log">Log this day</button>')}` : ''}`;
     }
-    if (w.step === 5) {
-      const units = recent('unit').concat(state.settings.department ? [state.settings.department] : []);
-      return `${head(5, 'Unit and role?')}
-        <input class="big-input" data-wiz="unit" value="${esc(w.unit)}" autocapitalize="words" autocomplete="off" placeholder="Unit, e.g. Respiratory" aria-label="Unit">
-        ${units.length ? `<div class="chips-row">${[...new Set(units)].slice(0, 4).map((u) => `<button class="chip ${u === w.unit ? 'on' : ''}" data-act="wiz-unit" data-unit="${esc(u)}">${esc(u)}</button>`).join('')}</div>` : ''}
-        <div class="seg3" role="radiogroup" aria-label="Role">${ROLES.map((r) => `<button class="${w.role === r ? 'on' : ''}" data-act="wiz-role" data-role="${r}" role="radio" aria-checked="${w.role === r}">${r}</button>`).join('')}</div>
-        ${foot('<button class="btn primary huge" data-act="wiz-log">Log this day</button>')}`;
-    }
-    // step 6: logged
+    // step 5: logged
     const e = state.entries.find((x) => x.id === w.loggedId);
     const u = unsent(), t = sumOf(u);
     if (!e) { wiz = newWiz(); return logView(); }
@@ -251,7 +254,7 @@
     return `<div class="done">
         <div class="tick" aria-hidden="true">✓</div>
         <h2 class="wiz-q" style="text-align:center">Day logged</h2>
-        <p class="center muted">${esc(fmtDay(e.date))} · ${esc(unitOf(e))} ${esc(roleOf(e))} · ${t12(e.start)} to ${t12(e.finish)}</p>
+        <p class="center muted">${esc(fmtDay(e.date))} · ${t12(e.start)} to ${t12(e.finish)}</p>
         <div class="result" style="margin:16px 0">
           <div><div class="hrs">${fmtMins(m)}</div><div class="split">${fmtMins(p.first)} at 150%${p.rest ? ` + ${fmtMins(p.rest)} at 200%` : ''}</div></div>
           <div class="amt">${hourlyRate() ? money(p.amount) : '—'}<small>${hourlyRate() ? 'expected pay, before tax' : 'set your level in My details'}</small></div>
@@ -274,30 +277,23 @@
     return bits.join(' · ');
   }
 
-  function pendingBar() {
-    const u = unsent(), t = sumOf(u);
-    return u.length ? `<div class="pending" style="margin-top:16px">
-        <p><b>${u.length} unsent</b> · ${fmtMins(t.mins)}${hourlyRate() ? ` · ${money(t.amount)}` : ''}</p>
-        <button class="btn primary" data-act="send-all">Email all</button></div>` : '';
-  }
-
   function wizGo(step) { wiz.step = step; render(); window.scrollTo(0, 0); }
   function wizFinish(time) {
     wiz.finish = time;
     const m = minutesOf(wiz);
     if (!m || m > 16 * 60) { toast('That finish time doesn’t look right — check it'); render(); return; }
+    wiz.manualFinish = false;
     wizGo(4);
   }
   function wizLog() {
-    const unit = (wiz.unit || '').trim();
-    if (!unit) { toast('Add your unit'); $('[data-wiz=unit]')?.focus(); return; }
+    if (wiz.reason === '6' && !wiz.details.trim()) { toast('Please specify the reason'); $('[data-wiz=details]')?.focus(); return; }
     const entry = { id: uid(), date: wiz.date, start: wiz.start, finish: wiz.finish, reason: wiz.reason,
-      details: wiz.reason === '6' ? wiz.details.trim() : '', unit, role: wiz.role, covid: 'No', sentAt: null };
+      details: wiz.reason === '6' ? wiz.details.trim() : '', covid: 'No', sentAt: null };
     state.entries.push(entry);
-    Object.assign(state.settings, { lastStart: entry.start, lastUnit: unit, lastRole: entry.role });
+    state.settings.lastStart = entry.start;
     save();
     wiz.loggedId = entry.id;
-    wizGo(6);
+    wizGo(5);
   }
 
   // ---------- edit sheet fields ----------
@@ -311,12 +307,7 @@
       <div class="result" id="result"></div>
       <label class="ot-field"><span>Reason</span>
         <select name="reason">${Object.entries(REASONS).map(([n, r]) => `<option value="${n}" ${String(e.reason) === n ? 'selected' : ''}>${n}. ${esc(r.short)}</option>`).join('')}</select></label>
-      <p class="note" id="approval-note" hidden></p>
       <input name="details" id="details-input" value="${esc(e.details)}" autocomplete="off" maxlength="60" placeholder="Please specify (for Other)" aria-label="Please specify">
-      <div class="ot-times">
-        <label class="ot-field"><span>Unit</span><input name="unit" value="${esc(unitOf(e))}" autocapitalize="words" autocomplete="off"></label>
-        <label class="ot-field"><span>Role</span><select name="role">${ROLES.map((r) => `<option ${roleOf(e) === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
-      </div>
       <label class="ot-field"><span>COVID related</span>
         <select name="covid"><option ${e.covid !== 'Yes' ? 'selected' : ''}>No</option><option ${e.covid === 'Yes' ? 'selected' : ''}>Yes</option></select></label>`;
   }
@@ -338,10 +329,6 @@
         <div class="amt">${rate ? money(p.amount) : '—'}<small>${rate ? 'before tax' : 'set your level'}</small></div>`;
     }
     form.querySelectorAll('.chip[data-target]').forEach((el) => el.classList.toggle('on', d[el.dataset.target] === el.dataset.value));
-    const reason = REASONS[d.reason];
-    const note = form.querySelector('#approval-note');
-    note.hidden = !reason || !reason.approval;
-    if (reason && reason.approval) note.textContent = `Reason ${d.reason} needs your Head of Unit or consultant to sign the form. Reason 1 does not.`;
     form.querySelector('#details-input').hidden = d.reason !== '6';
   }
 
@@ -355,7 +342,7 @@
       return `<button class="row" data-act="edit" data-id="${esc(e.id)}">
         <span class="time">${esc(ddmm(e.date))}</span>
         <span class="body"><span class="line1">${esc(e.start)} – ${esc(e.finish)} · ${fmtMins(m)}</span>
-        <span class="line2">${esc([unitOf(e), roleOf(e)].filter(Boolean).join(' '))} · reason ${e.reason}${e.sentAt ? ` · sent ${esc(fmtDay(isoDate(e.sentAt)))}` : ''}</span></span>
+        <span class="line2">Reason ${e.reason} · ${esc(REASONS[e.reason]?.short || '')}${e.sentAt ? ` · sent ${esc(fmtDay(isoDate(e.sentAt)))}` : ''}</span></span>
         ${hourlyRate() ? `<span class="small" style="font-weight:600">${money(p.amount)}</span>` : ''}
         <span class="chev" aria-hidden="true">›</span></button>`;
     };
@@ -385,8 +372,8 @@
       ${f('name', 'Full name', 'autocapitalize="words"')}
       ${f('employeeId', 'Employee number (optional)', 'inputmode="numeric"')}
       <h2 class="section-title">Pay</h2>
-      <label class="field"><span>Level</span>
-        <select data-setting="level"><option value="">Choose…</option>${LEVELS.map(([id, name, wk, h]) => `<option value="${id}" ${st.level === id ? 'selected' : ''}>${esc(name)} — ${money(wk / h)}/h</option>`).join('')}</select></label>
+      <label class="field"><span>Level (top left corner of your payslip)</span>
+        <select data-setting="level"><option value="">Choose…</option>${LEVELS.map(([id, name]) => `<option value="${id}" ${st.level === id ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></label>
       ${f('customRate', 'Your own hourly rate (optional, overrides level)', 'inputmode="decimal" placeholder="e.g. 63.33"')}
       <p class="muted small" style="margin:-6px 4px 0">Rates from the AMA Victoria Doctors in Training Agreement 2022–2026, as at ${RATES_FROM}. Each day: first 2 hours at 150%, then 200%.</p>
       <h2 class="section-title">Email</h2>
@@ -421,47 +408,50 @@
     const dots = `<div class="dots" aria-hidden="true">${[0, 1, 2].map((i) => `<i class="${i === welcomeStep ? 'on' : ''}"></i>`).join('')}</div>`;
     const back = welcomeStep ? '<button class="link" data-act="welcome-back">‹ Back</button>' : '';
     if (welcomeStep === 0) {
-      const f = (key, label, extra = '') => `<label class="field"><span>${label}</span>
-        <input data-setting="${key}" value="${esc(st[key])}" autocomplete="off" ${extra}></label>`;
       return `<div class="welcome">
         <img src="icons/icon-180.png" alt="" class="welcome-icon">
-        <h2>Overtime claims, done in seconds</h2>
-        <p class="muted">Set up once. After that, a few taps per day and the claim form fills itself in.</p>
+        <h2>Overtime Claims</h2>
+        <p class="muted">This app aims to make the claiming of overtime as quick and easy as possible.</p>
         ${dots}
-        ${f('name', 'Your full name', 'autocapitalize="words" autocomplete="name"')}
-        ${f('employeeId', 'Employee number (optional)', 'inputmode="numeric" placeholder="Skip if you prefer"')}
+        <label class="field"><span>Your full name</span>
+          <input data-setting="name" value="${esc(st.name)}" autocomplete="name" autocapitalize="words"></label>
         <button class="btn primary huge" data-act="welcome-next">Continue</button>
-        <button class="link small" data-act="restore">Moving phones? Restore a backup file</button>
-        <input type="file" id="restore-file" accept="application/json,.json" hidden>
       </div>`;
     }
     if (welcomeStep === 1) {
       return `<div class="welcome">
         <h2>Your level</h2>
-        <p class="muted">Used to work out what each overtime claim pays.</p>
+        <p class="muted">This can be found on your payslip in the top left corner.</p>
         ${dots}
-        <div class="list">${LEVELS.map(([id, name, wk, h]) => `<button class="row" data-act="pick-level" data-level="${id}">
-          <span class="body"><span class="line1">${esc(name)}</span><span class="line2">${money(wk / h)} an hour · overtime ${money(wk / h * 1.5)} then ${money(wk / h * 2)}</span></span>
+        <div class="list">${LEVELS.map(([id, name]) => `<button class="row" data-act="pick-level" data-level="${id}">
+          <span class="body"><span class="line1">${esc(name)}</span></span>
           <span class="chev" aria-hidden="true">${st.level === id ? '✓' : '›'}</span></button>`).join('')}</div>
         <button class="btn outline" data-act="welcome-next">Skip for now</button>
         ${back}
       </div>`;
     }
-    return `<div class="welcome">
-      <h2>Your signature</h2>
-      <p class="muted">Sign once with your finger. It goes in the signature box on every claim form.</p>
-      ${dots}
-      <canvas id="sigpad" class="sigpad"></canvas>
-      <button class="btn outline" data-act="clear-pad" style="margin-top:10px">Clear</button>
-      <button class="btn primary huge" data-act="welcome-finish">Save and finish</button>
-      <button class="btn outline" data-act="welcome-skip-sign">Skip for now</button>
-      ${back}
+    if (welcomeStep === 2) {
+      return `<div class="welcome">
+        <h2>Your signature</h2>
+        <p class="muted">Draw your signature with your finger. This will be automatically added to your overtime form.</p>
+        ${dots}
+        <canvas id="sigpad" class="sigpad"></canvas>
+        <button class="btn outline" data-act="clear-pad" style="margin-top:10px">Clear</button>
+        <button class="btn primary huge" data-act="welcome-finish">Save signature</button>
+        <button class="btn outline" data-act="welcome-skip-sign">Skip for now</button>
+        ${back}
+      </div>`;
+    }
+    return `<div class="welcome done">
+      <div class="tick" aria-hidden="true">✓</div>
+      <h2 class="center">Setup complete</h2>
+      <p class="muted center" style="margin-bottom:24px">You can now log your overtime as it happens. The app will automatically fill out the overtime claim PDF.</p>
+      <button class="btn primary huge" data-act="welcome-done">Get started</button>
     </div>`;
   }
   function finishWelcome() {
     state.settings.onboarded = true; save();
     route = { tab: 'log' }; wiz = null; render(); window.scrollTo(0, 0);
-    toast('All set');
   }
   // Someone who already uses On-Call Log in this browser gets their details filled in for them.
   function borrowOnCallDetails() {
@@ -522,7 +512,8 @@
     $('#sheet-title').textContent = title;
     $('#sheet-body').innerHTML = html;
     $('#sheet-save').textContent = saveLabel;
-    $('#sheet-save').hidden = !onSubmit;
+    // Keep the header's space when there is no Save button, so the title stays centred.
+    $('#sheet-save').style.visibility = onSubmit ? '' : 'hidden';
     sheetSubmit = onSubmit;
     const dlg = $('#sheet');
     if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); }
@@ -559,11 +550,10 @@
     if (!minutesOf(d)) return 'Check the times';
     if (minutesOf(d) > 16 * 60) return 'That is over 16 hours — check the times';
     if (d.reason === '6' && !String(d.details || '').trim()) return 'Please specify the reason for “Other”';
-    if ('unit' in d && !String(d.unit || '').trim()) return 'Add your unit';
     return '';
   }
   const clean = (d) => ({ date: d.date, start: d.start, finish: d.finish, reason: String(d.reason || '1'),
-    details: d.reason === '6' ? String(d.details || '').trim() : '', unit: String(d.unit || '').trim(), role: ROLES.includes(d.role) ? d.role : defaultRole() });
+    details: d.reason === '6' ? String(d.details || '').trim() : '' });
 
   // ---------- the claim form ----------
   let templateBytes = null;
@@ -606,7 +596,7 @@
         if (e) {
           text(`DateRow${r}`, ddmm(e.date), 11);
           pick(`Dropdown${r}`, String(e.reason));
-          text(`Patient UR NumberRow${r}`, `${unitOf(e)} ${roleOf(e)}`.trim(), 8);
+          text(`Patient UR NumberRow${r}`, '', 8);
           text(`Start timeRow${r}`, e.start, 11);
           text(`Finish timeRow${r}`, e.finish, 11);
           pick(`Dropdown${r + 6}`, e.covid === 'Yes' ? 'Yes' : 'No');
@@ -650,21 +640,11 @@
     const range = first === last ? ddmm(first) : `${ddmm(first)}–${ddmm(last)}`;
     const t = sumOf(sorted);
     const who = (st.name || '').trim();
-    const dm = (d) => { const x = parseDate(d); return `${x.getDate()}/${x.getMonth() + 1}`; };
-    const dayName = (d) => parseDate(d).toLocaleDateString('en-AU', { weekday: 'short' });
     const shortDay = (d) => parseDate(d).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
     const dates = first === last ? shortDay(first) : `${shortDay(first)} to ${shortDay(last)}`;
     const subject = `Unrostered overtime claim – ${who || 'Doctor'} – ${dates}`;
-    const shift = (e) => `${dayName(e.date)} ${dm(e.date)}${[unitOf(e), roleOf(e)].filter(Boolean).length ? ` (${[unitOf(e), roleOf(e)].filter(Boolean).join(' ')})` : ''}`
-      + `${sorted.length === 1 ? ':' : ','} rostered finish ${t12(e.start)}, actual finish ${t12(e.finish)}`;
-    let list;
-    if (sorted.length === 1) list = shift(sorted[0]);
-    else {
-      const items = sorted.map(shift);
-      list = `the following ${sorted.length} shifts: ${items.slice(0, -1).join('; ')}; and ${items[items.length - 1]}`;
-    }
-    const body = `Hello MWU, please see attached my unrostered overtime claim form for ${list}.`
-      + `\n\nThanks, ${who || 'Doctor'}${st.employeeId ? ` (employee number ${st.employeeId})` : ''}.`;
+    // Gmail on iPhone joins these lines into one: "Hello MWU - please see the attached overtime form, Many thanks, Name"
+    const body = `Hello MWU - please see the attached overtime form,\n\nMany thanks,\n${who}`;
     const filename = `${subject.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
     return { subject, body, filename, range, total: t };
   }
@@ -676,17 +656,16 @@
   async function openSend(entries) {
     if (!entries.length) { toast('Nothing to send'); return; }
     const meta = claimMeta(entries);
-    const needsSign = entries.some((e) => REASONS[e.reason]?.approval);
     openSheet('Email claim', `
       <p><b>${entries.length} day${entries.length === 1 ? '' : 's'}</b> · ${fmtMins(meta.total.mins)}${hourlyRate() ? ` · ${money(meta.total.amount)}` : ''}</p>
-      <div class="to-box"><span>To: ${esc(recipient())}</span><button type="button" class="chip" data-act="copy-to">Copy</button></div>
-      <ol class="steps-list">
-        <li>Tap <b>Open email</b> and choose <b>Gmail</b> (or Outlook / Mail). The form is attached.</li>
-        <li>In <b>To</b>, paste the address — it is copied for you.</li>
-        <li>Tap <b>Send</b>.</li>
+      <ol class="send-steps">
+        <li><span class="n">1</span><div><b>Copy the address</b><small>${esc(recipient())}</small></div>
+          <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button></li>
+        <li><span class="n">2</span><div><b>Open email</b><small>Choose Gmail. The form is attached.</small></div>
+          <button type="button" class="btn primary" data-act="share-claim" id="share-btn" disabled>Wait…</button></li>
+        <li><span class="n">3</span><div><b>Paste the address</b><small>Tap “To” and paste.</small></div></li>
+        <li><span class="n">4</span><div><b>Send</b><small>Tap send in your email app.</small></div></li>
       </ol>
-      ${needsSign ? '<p class="note" style="margin-bottom:12px">Some days use reasons 2–6, which need your Head of Unit or consultant to sign before sending.</p>' : ''}
-      <button type="button" class="btn primary huge" data-act="share-claim" id="share-btn" disabled>Preparing form…</button>
       <button type="button" class="btn outline" data-act="preview-claim" id="preview-btn" disabled>Preview the form</button>`, null);
     pendingSend = { entries, meta, file: null };
     try {
@@ -694,12 +673,13 @@
       if (!pendingSend || pendingSend.meta !== meta) return;
       pendingSend.file = new File([bytes], meta.filename, { type: 'application/pdf' });
       const btn = $('#share-btn');
-      if (btn) { btn.disabled = false; btn.textContent = 'Open email'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Open'; }
       const pv = $('#preview-btn'); if (pv) pv.disabled = false;
     } catch (e) {
       console.error(e);
       const btn = $('#share-btn');
-      if (btn) btn.textContent = 'Could not build the form — check your signal and try again';
+      if (btn) btn.textContent = 'Retry';
+      toast('Could not build the form — check your signal and try again');
     }
   }
 
@@ -762,39 +742,57 @@
   const actions = {
     'set-field'(el) { formOf(el).querySelector(`[name="${el.dataset.target}"]`).value = el.dataset.value; refreshLog(formOf(el)); },
     'wiz-date'(el) { wiz.date = el.dataset.date; wizGo(2); },
-    'wiz-start'(el) { wiz.start = el.dataset.time; wizGo(3); },
+    'wiz-begin'() { wiz = newWiz(); wizGo(1); },
+    'wiz-start'(el) { wiz.start = el.dataset.time; wiz.manualStart = false; wiz.finish = ''; wizGo(3); },
     'wiz-manual-start'() { wiz.manualStart = true; render(); },
-    'wiz-manual-finish'() { wiz.manualFinish = true; if (!wiz.finish) wiz.finish = hhmm(new Date()); render(); },
+    'wiz-manual-finish'() {
+      wiz.manualFinish = true;
+      if (!wiz.finish) wiz.finish = wiz.date === isoDate(new Date()) && hhmm(new Date()) > wiz.start ? hhmm(new Date()) : addMins(wiz.start, 60);
+      render();
+    },
     'wiz-next'() {
-      if (wiz.step === 2) { if (!/^\d\d:\d\d$/.test(wiz.start || '')) { toast('Enter your rostered finish'); return; } wizGo(3); return; }
-      if (wiz.step === 4) { if (!wiz.details.trim()) { toast('Please specify the reason'); return; } wizGo(5); }
+      if (wiz.step !== 2) return;
+      if (!/^\d\d:\d\d$/.test(wiz.start || '')) { toast('Enter your rostered finish'); return; }
+      // A typed rostered finish becomes one of the choices next time.
+      if (!BASE_STARTS.includes(wiz.start)) {
+        state.settings.customStarts = [...new Set([...(state.settings.customStarts || []), wiz.start])].slice(-6);
+        save();
+      }
+      wiz.manualStart = false; wiz.finish = '';
+      wizGo(3);
     },
     'wiz-finish'(el) { wizFinish(el.dataset.time); },
     'wiz-finish-typed'() { if (!wiz.finish) { toast('Enter when you finished'); return; } wizFinish(wiz.finish); },
     'wiz-reason'(el) {
       wiz.reason = el.dataset.reason;
       if (wiz.reason === '6') { render(); setTimeout(() => $('[data-wiz=details]')?.focus(), 50); }
-      else wizGo(5);
+      else wizLog();
     },
-    'wiz-unit'(el) { wiz.unit = el.dataset.unit; render(); },
-    'wiz-role'(el) { wiz.role = el.dataset.role; render(); },
     'wiz-log'() { wizLog(); },
     'wiz-back'() {
       // Back from a typed time returns to that step's quick choices first.
       if (wiz.step === 2 && wiz.manualStart) { wiz.manualStart = false; render(); return; }
       if (wiz.step === 3 && wiz.manualFinish) { wiz.manualFinish = false; render(); return; }
-      wizGo(Math.max(1, wiz.step - 1));
+      wizGo(Math.max(0, wiz.step - 1));
     },
-    'wiz-more'() { wiz = newWiz(); render(); window.scrollTo(0, 0); },
-    'send-all'() { openSend(unsent()); },
+    'wiz-more'() { wiz = newWiz(); wizGo(1); },
+    'send-all'() {
+      const u = unsent();
+      if (!u.length) { toast('Nothing logged yet — tap Log overtime first'); return; }
+      openSend(u);
+    },
     'share-claim'() { shareClaim(); },
     'preview-claim'() { if (pendingSend && pendingSend.file) download(pendingSend.file, pendingSend.meta.filename); },
-    'copy-to'() { toast(copyText(recipient()) ? 'Address copied' : recipient()); },
+    'copy-to'() {
+      const ok = copyText(recipient());
+      const b = $('#copy-btn'); if (ok && b) { b.textContent = 'Copied ✓'; b.classList.add('copied'); }
+      toast(ok ? 'Address copied' : recipient());
+    },
     'mark-sent'() {
       if (!pendingSend) return;
       const now = new Date().toISOString();
       pendingSend.entries.forEach((e) => { const x = state.entries.find((y) => y.id === e.id); if (x) x.sentAt = now; });
-      if (wiz && wiz.step === 6) wiz = null;
+      if (wiz && wiz.step === 5) wiz = null;
       save(); closeSheet(); render(); toast('Marked as sent');
     },
     edit(el) { const e = state.entries.find((x) => x.id === el.dataset.id); if (e) editSheet(e); },
@@ -833,9 +831,10 @@
     'pick-level'(el) { state.settings.level = el.dataset.level; save(); welcomeStep = 2; render(); window.scrollTo(0, 0); },
     'welcome-finish'() {
       if (!sigPad || !sigPad.drawn) { toast('Sign in the box, or tap Skip'); return; }
-      state.settings.signature = sigPad.export(); sigPad = null; finishWelcome();
+      state.settings.signature = sigPad.export(); sigPad = null; save(); welcomeStep = 3; render(); window.scrollTo(0, 0);
     },
-    'welcome-skip-sign'() { sigPad = null; finishWelcome(); },
+    'welcome-skip-sign'() { sigPad = null; welcomeStep = 3; render(); window.scrollTo(0, 0); },
+    'welcome-done'() { finishWelcome(); },
     backup() {
       const blob = new Blob([JSON.stringify({ app: 'overtime-claims', exported: new Date().toISOString(), ...state }, null, 2)], { type: 'application/json' });
       const file = new File([blob], `Overtime-backup_${isoDate(new Date())}.json`, { type: 'application/json' });
@@ -854,7 +853,7 @@
     const tab = e.target.closest('[data-tab]');
     if (tab) {
       if (!state.settings.onboarded) return;
-      if (tab.dataset.tab === 'log' && wiz && wiz.step === 6) wiz = null;
+      if (tab.dataset.tab === 'log' && wiz && wiz.step === 5) wiz = null;
       route = { tab: tab.dataset.tab }; render(); window.scrollTo(0, 0); return;
     }
     const el = e.target.closest('[data-act]');
@@ -884,7 +883,7 @@
   // Coming back to the app: refresh the "Now / 15 min ago" times, or start fresh after a logged day.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || !state.settings.onboarded || route.tab !== 'log' || $('#sheet').open || !wiz) return;
-    if (wiz.step === 3 || wiz.step === 6) { if (wiz.step === 6) wiz = null; render(); }
+    if (wiz.step === 5) { wiz = null; render(); }
   });
 
   // Pinned step buttons sit exactly on top of the tab bar, whatever its height on this phone.
