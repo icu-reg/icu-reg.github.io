@@ -194,6 +194,7 @@
         <span class="wiz-dots" aria-label="Step ${n} of 4">${[1, 2, 3, 4].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>
       </div>
       ${n > 1 ? `<p class="wiz-sofar">${esc(soFar())}</p>` : ''}
+      ${n === 2 && alreadyLogged(w.date) ? `<p class="note">You already have overtime logged for ${esc(fmtDay(w.date))}. Carry on only if this is a separate occasion.</p>` : ''}
       <h2 class="wiz-q">${q}</h2>`;
 
     if (w.step === 0) {
@@ -202,8 +203,17 @@
         <h2 class="wiz-q" style="margin-top:8px">Overtime Claims</h2>
         <div class="choices">
           <button class="choice home-choice" data-act="wiz-begin"><b>Log overtime</b><span>Add a day of overtime</span></button>
-          <button class="choice home-choice" data-act="send-all"><b>Fill out overtime form</b><span>${u.length ? `${u.length} day${u.length === 1 ? '' : 's'} ready · ${fmtMins(t.mins)}${hourlyRate() ? ` · ${money(t.amount)}` : ''}` : 'Nothing logged yet'}</span></button>
-        </div>`;
+          <button class="choice home-choice" data-act="send-all"><b>Create &amp; send overtime claim form</b><span>${u.length ? `${u.length} day${u.length === 1 ? '' : 's'} ready · ${fmtMins(t.mins)}${hourlyRate() ? ` · ${money(t.amount)}` : ''}` : 'Nothing logged yet'}</span></button>
+        </div>
+        ${u.length ? `<h2 class="section-title">Ready to send <span class="muted">· tap to edit</span></h2>
+          <div class="list">${u.map((e) => {
+            const m = minutesOf(e), p = payOf(m);
+            return `<button class="row" data-act="edit" data-id="${esc(e.id)}">
+              <span class="body"><span class="line1">${esc(fmtDay(e.date))}</span>
+              <span class="line2">${t12(e.start)} to ${t12(e.finish)} · ${fmtMins(m)} · reason ${e.reason}</span></span>
+              ${hourlyRate() ? `<span class="small" style="font-weight:600">${money(p.amount)}</span>` : ''}
+              <span class="chev" aria-hidden="true">›</span></button>`;
+          }).join('')}</div>` : ''}`;
     }
     if (w.step === 1) {
       const today = isoDate(new Date());
@@ -269,7 +279,8 @@
           <div class="amt">${hourlyRate() ? money(p.amount) : '—'}<small>${hourlyRate() ? 'expected pay, before tax' : 'set your level in My details'}</small></div>
         </div>
         ${u.length > 1 ? `<p class="center small muted" style="margin-bottom:12px">${u.length} days waiting to send · ${fmtMins(t.mins)}${hourlyRate() ? ` · ${money(t.amount)}` : ''}</p>` : ''}
-        ${foot(`<button class="btn primary huge" data-act="send-all">Save &amp; email${u.length > 1 ? ` all ${u.length} days` : ''}</button>
+        <p class="center"><button class="link small" data-act="wiz-undo">Undo — remove this day</button></p>
+        ${foot(`<button class="btn primary huge" data-act="send-all">Create &amp; send claim form${u.length > 1 ? ` (${u.length} days)` : ''}</button>
           <button class="btn soft" data-act="wiz-more">Enter more overtime</button>`)}
       </div>`;
   }
@@ -286,6 +297,7 @@
     return bits.join(' · ');
   }
 
+  const alreadyLogged = (date) => state.entries.some((e) => e.date === date);
   const scrollTop = () => { const v = $('#view'); if (v) v.scrollTop = 0; };
   function wizGo(step) { wiz.step = step; render(); scrollTop(); }
   function wizFinish(time) {
@@ -577,7 +589,7 @@
   }
 
   // Fills the Alfred Health form (6 rows per page) and returns the finished PDF bytes.
-  async function buildPdf(entries) {
+  async function buildPdf(entries, unit = '') {
     const { PDFDocument, StandardFonts } = window.PDFLib;
     const st = state.settings;
     const sorted = [...entries].sort(byWhen);
@@ -618,7 +630,7 @@
       text('Other must be authorised as per the JMS unrostered overtime guideline Please specify', other, 9);
       text('Name', st.name, 11);
       text('Employee1', st.employeeId, 11);
-      text('Department', [...new Set(chunk.map(unitOf).filter(Boolean))].join(', '), 11);
+      text('Department', unit || [...new Set(chunk.map(unitOf).filter(Boolean))].join(', '), 11);
       const page = doc.getPage(0);
       if (st.signature) {
         text('Employee2', '');
@@ -663,7 +675,28 @@
   let pendingSend = null;
   const recipient = () => (state.settings.emailTo || '').trim() || DEFAULT_TO;
 
-  async function openSend(entries) {
+  // Before building the form: which unit goes in the form's Department box.
+  function askUnit(entries) {
+    const last = state.settings.lastUnit || '';
+    const recentUnits = (state.settings.recentUnits || []).filter((x) => x !== last).slice(0, 3);
+    openSheet('Claim form', `
+      <label class="field"><span>What unit were you working in?</span>
+        <input name="unit" value="${esc(last)}" autocapitalize="words" autocomplete="off" placeholder="e.g. Respiratory" enterkeyhint="go"></label>
+      ${recentUnits.length ? `<div class="chips" style="margin-top:-4px">${recentUnits.map((x) => `<button type="button" class="chip" data-act="pick-unit" data-unit="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
+      <button type="submit" class="btn primary huge" style="margin-top:8px">Continue</button>`, (d) => {
+      const unit = String(d.unit || '').trim();
+      if (!unit) { toast('Enter your unit'); $('#sheet-form [name=unit]')?.focus(); return false; }
+      state.settings.lastUnit = unit;
+      state.settings.recentUnits = [unit, ...(state.settings.recentUnits || []).filter((x) => x !== unit)].slice(0, 4);
+      save();
+      openSend(entries, unit);
+      return false; // keep the sheet open: openSend has replaced its contents
+    }, 'Next');
+    $('#sheet-save').style.visibility = 'hidden'; // the big Continue button does the same job
+    if (!last) setTimeout(() => $('#sheet-form [name=unit]')?.focus(), 80);
+  }
+
+  async function openSend(entries, unit = '') {
     if (!entries.length) { toast('Nothing to send'); return; }
     const meta = claimMeta(entries);
     openSheet('Email claim', `
@@ -679,7 +712,7 @@
       <button type="button" class="btn outline" data-act="preview-claim" id="preview-btn" disabled>Preview the form</button>`, null);
     pendingSend = { entries, meta, file: null };
     try {
-      const bytes = await buildPdf(entries);
+      const bytes = await buildPdf(entries, unit);
       if (!pendingSend || pendingSend.meta !== meta) return;
       pendingSend.file = new File([bytes], meta.filename, { type: 'application/pdf' });
       const btn = $('#share-btn');
@@ -793,10 +826,15 @@
       wizGo(Math.max(0, wiz.step - 1));
     },
     'wiz-more'() { wiz = newWiz(); wizGo(1); },
+    'pick-unit'(el) { const i = $('#sheet-form [name=unit]'); if (i) i.value = el.dataset.unit; },
+    'wiz-undo'() {
+      state.entries = state.entries.filter((x) => x.id !== wiz.loggedId);
+      save(); wiz = newWiz(); render(); scrollTop(); toast('Removed');
+    },
     'send-all'() {
       const u = unsent();
       if (!u.length) { toast('Nothing logged yet — tap Log overtime first'); return; }
-      openSend(u);
+      askUnit(u);
     },
     'share-claim'() { shareClaim(); },
     'preview-claim'() { if (pendingSend && pendingSend.file) download(pendingSend.file, pendingSend.meta.filename); },

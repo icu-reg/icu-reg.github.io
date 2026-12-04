@@ -188,3 +188,5 @@ main#view {
 .tabbar { position: relative; flex: none; }
 body.has-foot main#view { padding-bottom: 160px; }
 #view:has(#log-form) { padding-top: 12px; }
+.wiz-head + .wiz-sofar + .note, .wiz-sofar + .note { margin: 8px 0 0; }
+.section-title .muted { text-transform: none; letter-spacing: 0; font-weight: 500; }
