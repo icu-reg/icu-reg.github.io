@@ -260,8 +260,7 @@
     }
     if (route.tab === 'log') {
       view.innerHTML = logView();
-      // The start screen has no title bar text; the steps show "Log overtime".
-      $('#title').textContent = wiz && wiz.step === 0 ? '' : 'Log overtime';
+      $('#title').textContent = wiz && wiz.step === 0 ? 'Main menu' : 'Log overtime';
     }
     else if (route.tab === 'claims') { $('#title').textContent = 'Claims'; view.innerHTML = claimsView(); }
     else { $('#title').textContent = 'My details'; view.innerHTML = meView(); }
