@@ -364,7 +364,7 @@
       </div>
       <h2 class="section-title">Backup</h2>
       <div class="card">
-        <p class="small muted" style="margin-bottom:12px">Everything is stored only on this phone — nothing is uploaded anywhere. Save a backup file now and then in case the phone is lost or replaced.</p>
+        <p class="small muted" style="margin-bottom:12px">Everything is stored only on this phone — nothing is uploaded anywhere. The app only counts anonymous app opens, so we know how many people use it. Save a backup file now and then in case the phone is lost or replaced.</p>
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
