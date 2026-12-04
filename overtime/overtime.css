@@ -202,3 +202,14 @@ body.has-foot main#view { padding-bottom: 160px; }
 .welcome-q { font-size: 20px; font-weight: 800; margin: 4px 0 12px; }
 .more-soon { margin: 14px 4px 0; color: var(--muted); font-size: 15px; }
 .more-soon a { color: var(--accent); font-weight: 700; }
+
+/* ---------- stacked reasons, send screen headings ---------- */
+.reason-choice.on .num { background: var(--accent); color: var(--accent-text); }
+.reason-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.reason-chips .chip { min-height: 38px; }
+.send-h { font-size: 15px; font-weight: 700; color: var(--muted); margin: 16px 4px 0; text-transform: uppercase; letter-spacing: .04em; }
+.send-steps small b { display: inline; font-size: inherit; color: var(--text); }
+/* Keep all six reasons visible above the Log button */
+.reason-choice { padding: 6px 12px; }
+.choices:has(.reason-choice) { gap: 6px; }
+.reason-choice .num { width: 28px; height: 28px; }

@@ -37,6 +37,11 @@
     6: { short: 'Other', desc: "Authorised under the guideline", long: 'Other (must be authorised under the JMS unrostered overtime guideline)', approval: true },
   };
 
+  // A day can have more than one reason; they are stored together as "1,2".
+  const reasonsOf = (x) => String(x || '').split(',').map((r) => r.trim()).filter((r) => REASONS[r]).sort();
+  const reasonText = (x) => reasonsOf(x).join(', ');
+  const hasOther = (x) => reasonsOf(x).includes('6');
+
   // ---------- state ----------
   let state = load();
   let route = { tab: 'log' };
@@ -250,7 +255,7 @@
             const m = minutesOf(e), p = payOf(m);
             return `<button class="row" data-act="edit" data-id="${esc(e.id)}">
               <span class="body"><span class="line1">${esc(fmtDay(e.date))}</span>
-              <span class="line2">${t12(e.start)} to ${t12(e.finish)} · ${fmtMins(m)} · reason ${e.reason}</span></span>
+              <span class="line2">${t12(e.start)} to ${t12(e.finish)} · ${fmtMins(m)} · reason ${reasonText(e.reason)}</span></span>
               ${hourlyRate() ? `<span class="small" style="font-weight:600">${money(p.amount)}</span>` : ''}
               <span class="chev" aria-hidden="true">›</span></button>`;
           }).join('')}</div>` : ''}`;
@@ -299,11 +304,13 @@
         </div>`;
     }
     if (w.step === 4) {
+      const picked = reasonsOf(w.reason);
       return `${head(4, 'Reason for overtime?')}
-        <div class="choices">${Object.entries(REASONS).map(([n, r]) => `<button class="choice reason-choice ${w.reason === n ? 'on' : ''}" data-act="wiz-reason" data-reason="${n}">
-          <b class="num">${n}</b><span><b>${esc(r.short)}</b></span></button>`).join('')}</div>
-        ${w.reason === '6' ? `<input class="big-input" data-wiz="details" value="${esc(w.details)}" maxlength="60" placeholder="Please specify (goes on the form)" aria-label="Please specify">
-          ${foot('<button class="btn primary huge" data-act="wiz-log">Log this day</button>')}` : ''}`;
+        <p class="muted small" style="margin:-8px 4px 10px">Tap all that apply.</p>
+        <div class="choices">${Object.entries(REASONS).map(([n, r]) => `<button class="choice reason-choice ${picked.includes(n) ? 'on' : ''}" data-act="wiz-reason" data-reason="${n}" aria-pressed="${picked.includes(n)}">
+          <b class="num">${picked.includes(n) ? '✓' : n}</b><span><b>${esc(r.short)}</b></span></button>`).join('')}</div>
+        ${picked.includes('6') ? `<input class="big-input" data-wiz="details" value="${esc(w.details)}" maxlength="60" placeholder="Please specify “Other” (goes on the form)" aria-label="Please specify">` : ''}
+        ${picked.length ? foot(`<button class="btn primary huge" data-act="wiz-log">Log this day${picked.length > 1 ? ` · reasons ${picked.join(', ')}` : ''}</button>`) : ''}`;
     }
     // step 5: logged
     const e = state.entries.find((x) => x.id === w.loggedId);
@@ -333,7 +340,7 @@
     if (w.date) bits.push(fmtDay(w.date));
     if (w.step > 2 && w.start) bits.push(`rostered ${t12(w.start)}`);
     if (w.step > 3 && w.finish) bits.push(`finished ${t12(w.finish)}`);
-    if (w.step > 4 && w.reason) bits.push(`reason ${w.reason}`);
+    if (w.step > 4 && w.reason) bits.push(`reason ${reasonText(w.reason)}`);
     return bits.join(' · ');
   }
 
@@ -348,9 +355,10 @@
     wizGo(4);
   }
   function wizLog() {
-    if (wiz.reason === '6' && !wiz.details.trim()) { toast('Please specify the reason'); $('[data-wiz=details]')?.focus(); return; }
-    const entry = { id: uid(), date: wiz.date, start: wiz.start, finish: wiz.finish, reason: wiz.reason,
-      details: wiz.reason === '6' ? wiz.details.trim() : '', covid: 'No', sentAt: null };
+    if (!reasonsOf(wiz.reason).length) { toast('Choose a reason'); return; }
+    if (hasOther(wiz.reason) && !wiz.details.trim()) { toast('Please specify “Other”'); $('[data-wiz=details]')?.focus(); return; }
+    const entry = { id: uid(), date: wiz.date, start: wiz.start, finish: wiz.finish, reason: reasonsOf(wiz.reason).join(','),
+      details: hasOther(wiz.reason) ? wiz.details.trim() : '', covid: 'No', sentAt: null };
     state.entries.push(entry);
     state.settings.lastStart = entry.start;
     save();
@@ -367,8 +375,9 @@
         <label class="ot-field"><span>Actual finish</span><input type="time" name="finish" value="${esc(e.finish)}" required></label>
       </div>
       <div class="result" id="result"></div>
-      <label class="ot-field"><span>Reason</span>
-        <select name="reason">${Object.entries(REASONS).map(([n, r]) => `<option value="${n}" ${String(e.reason) === n ? 'selected' : ''}>${n}. ${esc(r.short)}</option>`).join('')}</select></label>
+      <div class="ot-field"><span>Reasons (tap all that apply)</span>
+        <div class="reason-chips">${Object.entries(REASONS).map(([n, r]) => `<button type="button" class="chip ${reasonsOf(e.reason).includes(n) ? 'on' : ''}" data-act="edit-reason" data-reason="${n}">${n}. ${esc(r.short)}</button>`).join('')}</div>
+        <input type="hidden" name="reason" value="${esc(reasonsOf(e.reason).join(','))}"></div>
       <input name="details" id="details-input" value="${esc(e.details)}" autocomplete="off" maxlength="60" placeholder="Please specify (for Other)" aria-label="Please specify">
       <label class="ot-field"><span>COVID related</span>
         <select name="covid"><option ${e.covid !== 'Yes' ? 'selected' : ''}>No</option><option ${e.covid === 'Yes' ? 'selected' : ''}>Yes</option></select></label>`;
@@ -391,7 +400,7 @@
         <div class="amt">${rate ? money(p.amount) : '—'}<small>${rate ? 'before tax' : 'set your level'}</small></div>`;
     }
     form.querySelectorAll('.chip[data-target]').forEach((el) => el.classList.toggle('on', d[el.dataset.target] === el.dataset.value));
-    form.querySelector('#details-input').hidden = d.reason !== '6';
+    form.querySelector('#details-input').hidden = !hasOther(d.reason);
   }
 
   function claimsView() {
@@ -404,7 +413,7 @@
       return `<button class="row" data-act="edit" data-id="${esc(e.id)}">
         <span class="time">${esc(ddmm(e.date))}</span>
         <span class="body"><span class="line1">${esc(e.start)} – ${esc(e.finish)} · ${fmtMins(m)}</span>
-        <span class="line2">Reason ${e.reason} · ${esc(REASONS[e.reason]?.short || '')}${e.sentAt ? ` · sent ${esc(fmtDay(isoDate(e.sentAt)))}` : ''}</span></span>
+        <span class="line2">${reasonsOf(e.reason).length > 1 ? `Reasons ${reasonText(e.reason)}` : `Reason ${reasonText(e.reason)} · ${esc(REASONS[reasonsOf(e.reason)[0]]?.short || '')}`}${e.sentAt ? ` · sent ${esc(fmtDay(isoDate(e.sentAt)))}` : ''}</span></span>
         ${hourlyRate() ? `<span class="small" style="font-weight:600">${money(p.amount)}</span>` : ''}
         <span class="chev" aria-hidden="true">›</span></button>`;
     };
@@ -493,6 +502,9 @@
         ${dots}
         <label class="field"><span>Your full name</span>
           <input data-setting="name" value="${esc(st.name)}" autocomplete="name" autocapitalize="words"></label>
+        <label class="field"><span>Employee number (optional)</span>
+          <input data-setting="employeeId" value="${esc(st.employeeId)}" inputmode="numeric" autocomplete="off" placeholder="Skip if you don’t have it handy"></label>
+        <p class="muted small" style="margin:-6px 4px 16px">You’ll find it on your payslip. You can add it later in My details.</p>
         <button class="btn primary huge" data-act="welcome-next">Continue</button>
         ${back}
       </div>`;
@@ -628,11 +640,12 @@
     if (!d.start || !d.finish) return 'Enter both times';
     if (!minutesOf(d)) return 'Check the times';
     if (minutesOf(d) > 16 * 60) return 'That is over 16 hours — check the times';
-    if (d.reason === '6' && !String(d.details || '').trim()) return 'Please specify the reason for “Other”';
+    if (!reasonsOf(d.reason).length) return 'Choose at least one reason';
+    if (hasOther(d.reason) && !String(d.details || '').trim()) return 'Please specify the reason for “Other”';
     return '';
   }
-  const clean = (d) => ({ date: d.date, start: d.start, finish: d.finish, reason: String(d.reason || '1'),
-    details: d.reason === '6' ? String(d.details || '').trim() : '' });
+  const clean = (d) => ({ date: d.date, start: d.start, finish: d.finish, reason: reasonsOf(d.reason).join(','),
+    details: hasOther(d.reason) ? String(d.details || '').trim() : '' });
 
   // ---------- the claim form ----------
   let templateBytes = null;
@@ -666,6 +679,8 @@
       const pick = (name, value) => {
         const f = form.getDropdown(name);
         sized(f, 11);
+        // Several reasons ("1, 2") are not one of the form's options, so add that combination first.
+        if (!f.getOptions().includes(value)) f.addOptions([value]);
         f.select(value);
       };
       const chunk = sorted.slice(i, i + ROWS_PER_FORM);
@@ -674,7 +689,7 @@
         const e = chunk[r - 1];
         if (e) {
           text(`DateRow${r}`, ddmm(e.date), 11);
-          pick(`Dropdown${r}`, String(e.reason));
+          pick(`Dropdown${r}`, reasonText(e.reason) || '1');
           text(`Patient UR NumberRow${r}`, '', 8);
           text(`Start timeRow${r}`, e.start, 11);
           text(`Finish timeRow${r}`, e.finish, 11);
@@ -683,7 +698,7 @@
           unused.push(`Dropdown${r}`, `Dropdown${r + 6}`);
         }
       }
-      const other = chunk.filter((e) => String(e.reason) === '6' && e.details).map((e) => `${ddmm(e.date)}: ${e.details}`).join('; ');
+      const other = chunk.filter((e) => hasOther(e.reason) && e.details).map((e) => `${ddmm(e.date)}: ${e.details}`).join('; ');
       text('Other must be authorised as per the JMS unrostered overtime guideline Please specify', other, 9);
       text('Name', st.name, 11);
       text('Employee1', st.employeeId, 11);
@@ -756,17 +771,20 @@
   async function openSend(entries, unit = '') {
     if (!entries.length) { toast('Nothing to send'); return; }
     const meta = claimMeta(entries);
-    openSheet('Email claim', `
+    openSheet('Claim form', `
       <p><b>${entries.length} day${entries.length === 1 ? '' : 's'}</b> · ${fmtMins(meta.total.mins)}${hourlyRate() ? ` · ${money(meta.total.amount)}` : ''}</p>
+      <h3 class="send-h">Email it</h3>
       <ol class="send-steps">
         <li><span class="n">1</span><div><b>Copy the address</b><small>${esc(recipient())}</small></div>
           <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button></li>
-        <li><span class="n">2</span><div><b>Open email</b><small>Choose Gmail. The form is attached.</small></div>
+        <li><span class="n">2</span><div><b>Open email</b><small>Choose <b>Outlook</b>. The form is attached.</small></div>
           <button type="button" class="btn primary" data-act="share-claim" id="share-btn" disabled>Wait…</button></li>
         <li><span class="n">3</span><div><b>Paste the address</b><small>Tap “To” and paste.</small></div></li>
-        <li><span class="n">4</span><div><b>Send</b><small>Tap send in your email app.</small></div></li>
+        <li><span class="n">4</span><div><b>Send</b><small>Tap send in Outlook.</small></div></li>
       </ol>
-      <button type="button" class="btn outline" data-act="preview-claim" id="preview-btn" disabled>Preview the form</button>`, null);
+      <h3 class="send-h">No email on this phone?</h3>
+      <button type="button" class="btn outline" data-act="save-pdf" id="save-pdf-btn" disabled>Save as PDF</button>
+      <p class="muted small center" style="margin-top:6px">On iPhone, choose “Save to Files”, then send it from a computer.</p>`, null);
     pendingSend = { entries, meta, file: null };
     try {
       const bytes = await buildPdf(entries, unit);
@@ -774,7 +792,7 @@
       pendingSend.file = new File([bytes], meta.filename, { type: 'application/pdf' });
       const btn = $('#share-btn');
       if (btn) { btn.disabled = false; btn.textContent = 'Open'; }
-      const pv = $('#preview-btn'); if (pv) pv.disabled = false;
+      const pv = $('#save-pdf-btn'); if (pv) pv.disabled = false;
     } catch (e) {
       console.error(e);
       const btn = $('#share-btn');
@@ -817,7 +835,8 @@
   function download(blob, name) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = name;
+    // Some browsers reject long dashes in download names and fall back to "download".
+    a.download = name.replace(/[–—]/g, '-');
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
@@ -869,10 +888,22 @@
     },
     'wiz-finish'(el) { wizFinish(el.dataset.time); },
     'wiz-finish-typed'() { if (!wiz.finish) { toast('Enter when you finished'); return; } wizFinish(wiz.finish); },
+    // Reasons stack: each tap turns one on or off, then "Log this day" saves.
     'wiz-reason'(el) {
-      wiz.reason = el.dataset.reason;
-      if (wiz.reason === '6') { render(); setTimeout(() => $('[data-wiz=details]')?.focus(), 50); }
-      else wizLog();
+      const set = new Set(reasonsOf(wiz.reason));
+      const n = el.dataset.reason;
+      if (set.has(n)) set.delete(n); else set.add(n);
+      wiz.reason = [...set].sort().join(',');
+      render();
+      if (n === '6' && set.has('6')) setTimeout(() => $('[data-wiz=details]')?.focus(), 50);
+    },
+    'edit-reason'(el) {
+      const form = formOf(el), input = form.querySelector('[name=reason]');
+      const set = new Set(reasonsOf(input.value));
+      if (set.has(el.dataset.reason)) set.delete(el.dataset.reason); else set.add(el.dataset.reason);
+      input.value = [...set].sort().join(',');
+      el.classList.toggle('on', set.has(el.dataset.reason));
+      refreshLog(form);
     },
     'wiz-log'() { wizLog(); },
     'wiz-back'() {
@@ -894,7 +925,20 @@
       askUnit(u);
     },
     'share-claim'() { shareClaim(); },
-    'preview-claim'() { if (pendingSend && pendingSend.file) download(pendingSend.file, pendingSend.meta.filename); },
+    // Just the PDF: iPhone's share sheet offers "Save to Files"; elsewhere it downloads.
+    'save-pdf'() {
+      const p = pendingSend;
+      if (!p || !p.file) return;
+      if (navigator.canShare && navigator.canShare({ files: [p.file] })) {
+        navigator.share({ files: [p.file], title: p.meta.filename })
+          .then(() => askIfSent())
+          .catch((e) => { if (e && e.name !== 'AbortError') { download(p.file, p.meta.filename); askIfSent(); } });
+      } else {
+        download(p.file, p.meta.filename);
+        toast('PDF saved');
+        setTimeout(askIfSent, 800);
+      }
+    },
     'copy-to'() {
       const ok = copyText(recipient());
       const b = $('#copy-btn'); if (ok && b) { b.textContent = 'Copied ✓'; b.classList.add('copied'); }
