@@ -246,7 +246,7 @@
     return `${pad(Math.floor(x / 60))}:${pad(x % 60)}`;
   };
 
-  const TEACH_STARTS = ['07:30', '08:00', '12:00', '12:30', '13:00', '16:00'];
+  const TEACHING_TYPES = ['Grand Rounds', 'Unit Teaching', 'Radiology Meeting'];
   // Position of each step in the progress dots: late finish has 4 steps, teaching 5 (adds "Which teaching?").
   const STEP_POS = { 1: 1, 2: 2, 3: 3, tname: 4, 4: 4 };
 
@@ -348,15 +348,14 @@
     }
     if (w.step === 2) {
       const q = teaching ? 'What time was teaching meant to start?' : 'Rostered finish time?';
-      if (w.manualStart) {
+      // Teaching times are always typed in; late finishes have quick choices with Manual as an option.
+      if (w.manualStart || teaching) {
         return `${head(2, q)}
           <input type="time" class="big-time" data-wiz="start" value="${esc(w.start)}" aria-label="${teaching ? 'Teaching start' : 'Rostered finish'}">
-          <p class="center muted small" style="margin-top:10px">Tap the time to change it, then Next. It will be added to your choices.</p>
+          <p class="center muted small" style="margin-top:10px">${teaching ? 'Tap to enter the time, then Next.' : 'Tap the time to change it, then Next. It will be added to your choices.'}</p>
           ${foot('<button class="btn primary huge" data-act="wiz-next">Next</button>')}`;
       }
-      const times = teaching
-        ? [...new Set([...TEACH_STARTS, ...(state.settings.customTeachStarts || [])])].sort()
-        : [...new Set([...BASE_STARTS, ...(state.settings.customStarts || [])])].sort();
+      const times = [...new Set([...BASE_STARTS, ...(state.settings.customStarts || [])])].sort();
       return `${head(2, q)}
         <div class="time-grid">
           ${times.map((t) => `<button class="choice" data-act="wiz-start" data-time="${t}"><b>${t12(t)}</b></button>`).join('')}
@@ -365,15 +364,13 @@
     }
     if (w.step === 3) {
       const q = teaching ? 'What time was it meant to finish?' : 'When did you actually finish?';
-      if (w.manualFinish) {
+      if (w.manualFinish || teaching) {
         return `${head(3, q)}
           <input type="time" class="big-time" data-wiz="finish" value="${esc(w.finish)}" aria-label="${teaching ? 'Teaching finish' : 'Actual finish'}">
-          <p class="center muted small" style="margin-top:10px">Tap the time to change it, then Next.</p>
+          <p class="center muted small" style="margin-top:10px">${teaching ? 'Tap to enter the time, then Next.' : 'Tap the time to change it, then Next.'}</p>
           ${foot('<button class="btn primary huge" data-act="wiz-finish-typed">Next</button>')}`;
       }
-      const opts = teaching
-        ? [[30, '30 min'], [60, '1 hour'], [90, '1½ hours'], [120, '2 hours']]
-        : [15, 30, 45, 60].map((min) => [min, `${min} mins late`]);
+      const opts = [15, 30, 45, 60].map((min) => [min, `${min} mins late`]);
       return `${head(3, q)}
         <div class="choices">
           ${opts.map(([min, label]) => `<button class="choice row-choice" data-act="wiz-finish" data-time="${addMins(w.start, min)}"><b>${label}</b><span>${t12(addMins(w.start, min))}</span></button>`).join('')}
@@ -381,11 +378,16 @@
         </div>`;
     }
     if (w.step === 'tname') {
-      const recentTeaching = [...new Set(state.entries.filter(isTeaching).sort(byWhen).reverse().map((e) => e.teaching).filter(Boolean))].slice(0, 4);
+      if (w.otherTeaching) {
+        return `${head('tname', 'Which teaching?')}
+          <input class="big-input" data-wiz="teaching" value="${esc(w.teaching)}" maxlength="50" autocapitalize="words" autocomplete="off" placeholder="Type the teaching" aria-label="Which teaching">
+          ${foot('<button class="btn primary huge" data-act="wiz-tname-next">Next</button>')}`;
+      }
       return `${head('tname', 'Which teaching?')}
-        <input class="big-input" data-wiz="teaching" value="${esc(w.teaching)}" maxlength="50" autocapitalize="words" autocomplete="off" placeholder="e.g. Grand Rounds, registrar teaching" aria-label="Which teaching">
-        ${recentTeaching.length ? `<div class="chips-row">${recentTeaching.map((x) => `<button class="chip" data-act="wiz-teach-pick" data-teaching="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
-        ${foot('<button class="btn primary huge" data-act="wiz-tname-next">Next</button>')}`;
+        <div class="choices">
+          ${TEACHING_TYPES.map((x) => `<button class="choice row-choice" data-act="wiz-teach-pick" data-teaching="${esc(x)}"><b>${esc(x)}</b></button>`).join('')}
+          <button class="choice row-choice manual" data-act="wiz-teach-other"><b>Other</b><span>Type it in</span></button>
+        </div>`;
     }
     if (w.step === 4) {
       const picked = reasonsOf(w.reason);
@@ -1005,7 +1007,7 @@
     'wiz-kind'(el) {
       wiz.kind = el.dataset.kind;
       // Teaching times are separate from rostered finishes, so don't carry the last rostered finish over.
-      wiz.start = wiz.kind === 'late' ? (state.settings.lastStart || '17:00') : '12:30';
+      wiz.start = wiz.kind === 'late' ? (state.settings.lastStart || '17:00') : '';
       wizGo(wiz.kind === 'cancelled' ? 'q-cancelled' : 1);
     },
     'wiz-answer'(el) {
@@ -1021,7 +1023,12 @@
         else wizGo(1);
       }
     },
-    'wiz-teach-pick'(el) { wiz.teaching = el.dataset.teaching; render(); },
+    'wiz-teach-pick'(el) { wiz.teaching = el.dataset.teaching; wiz.otherTeaching = false; wizGo(4); },
+    'wiz-teach-other'() {
+      wiz.otherTeaching = true;
+      if (TEACHING_TYPES.includes(wiz.teaching)) wiz.teaching = '';
+      render(); setTimeout(() => $('[data-wiz=teaching]')?.focus(), 50);
+    },
     'wiz-tname-next'() {
       if (!(wiz.teaching || '').trim()) { toast('Enter which teaching'); $('[data-wiz=teaching]')?.focus(); return; }
       wizGo(4);
@@ -1047,9 +1054,8 @@
       if (wiz.step !== 2) return;
       if (!/^\d\d:\d\d$/.test(wiz.start || '')) { toast(isTeaching(wiz) ? 'Enter the teaching start time' : 'Enter your rostered finish'); return; }
       // A typed time becomes one of the choices next time.
-      const [base, key] = isTeaching(wiz) ? [TEACH_STARTS, 'customTeachStarts'] : [BASE_STARTS, 'customStarts'];
-      if (!base.includes(wiz.start)) {
-        state.settings[key] = [...new Set([...(state.settings[key] || []), wiz.start])].slice(-6);
+      if (!isTeaching(wiz) && !BASE_STARTS.includes(wiz.start)) {
+        state.settings.customStarts = [...new Set([...(state.settings.customStarts || []), wiz.start])].slice(-6);
         save();
       }
       wiz.manualStart = false; wiz.finish = '';
@@ -1078,8 +1084,9 @@
     'wiz-back'() {
       // Back from a typed time returns to that step's quick choices first.
       if (wiz.step === 1 && wiz.manualDate) { wiz.manualDate = false; render(); return; }
-      if (wiz.step === 2 && wiz.manualStart) { wiz.manualStart = false; render(); return; }
-      if (wiz.step === 3 && wiz.manualFinish) { wiz.manualFinish = false; render(); return; }
+      if (wiz.step === 2 && wiz.manualStart && !isTeaching(wiz)) { wiz.manualStart = false; render(); return; }
+      if (wiz.step === 3 && wiz.manualFinish && !isTeaching(wiz)) { wiz.manualFinish = false; render(); return; }
+      if (wiz.step === 'tname' && wiz.otherTeaching) { wiz.otherTeaching = false; render(); return; }
       const prev = wiz.hist.length ? wiz.hist.pop() : 0;
       // Going back past a yes/no question resets a changed kind (e.g. cancelled → missed).
       if (prev === 'q-clinical' || prev === 'q-resched' || prev === 'q-cancelled') wiz.kind = 'cancelled';
