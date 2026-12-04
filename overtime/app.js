@@ -260,7 +260,7 @@
 
   const TEACHING_TYPES = ['Grand Rounds', 'Unit Teaching', 'Radiology Meeting'];
   // Position of each step in the progress dots: late finish has 4 steps, teaching 5 (adds "Which teaching?").
-  const STEP_POS = { 1: 1, 2: 2, 3: 3, tname: 4, 4: 4 };
+  const STEP_POS = { 1: 1, 2: 2, 3: 3, tname: 4, 'q-attend': 4, segments: 4, 4: 4 };
 
   function entryRow(e, extra = '') {
     const m = minutesOf(e), p = payFor(e);
@@ -361,7 +361,7 @@
         </div>`;
     }
     if (w.step === 2) {
-      const q = teaching ? 'What time was teaching meant to start?' : 'Rostered finish time?';
+      const q = teaching ? 'What time was teaching planned to start?' : 'Rostered finish time?';
       // Teaching times are always typed in; late finishes have quick choices with Manual as an option.
       if (w.manualStart || teaching) {
         return `${head(2, q)}
@@ -377,14 +377,16 @@
         </div>`;
     }
     if (w.step === 3) {
-      const q = teaching ? 'What time was it meant to finish?' : 'When did you actually finish?';
-      if (w.manualFinish || teaching) {
+      const q = teaching ? 'What time was teaching planned to finish?' : 'When did you actually finish?';
+      if (w.manualFinish) {
         return `${head(3, q)}
           <input type="time" class="big-time" data-wiz="finish" value="${esc(w.finish)}" aria-label="${teaching ? 'Teaching finish' : 'Actual finish'}">
-          <p class="center muted small" style="margin-top:10px">${teaching ? 'Tap to enter the time, then Next.' : 'Tap the time to change it, then Next.'}</p>
+          <p class="center muted small" style="margin-top:10px">Tap the time to change it, then Next.</p>
           ${foot('<button class="btn primary huge" data-act="wiz-finish-typed">Next</button>')}`;
       }
-      const opts = [15, 30, 45, 60].map((min) => [min, `${min} mins late`]);
+      const opts = teaching
+        ? [[30, '30 mins'], [60, '1 hour'], [120, '2 hours'], [180, '3 hours']]
+        : [15, 30, 45, 60].map((min) => [min, `${min} mins late`]);
       return `${head(3, q)}
         <div class="choices">
           ${opts.map(([min, label]) => `<button class="choice row-choice" data-act="wiz-finish" data-time="${addMins(w.start, min)}"><b>${label}</b><span>${t12(addMins(w.start, min))}</span></button>`).join('')}
@@ -402,6 +404,22 @@
           ${TEACHING_TYPES.map((x) => `<button class="choice row-choice" data-act="wiz-teach-pick" data-teaching="${esc(x)}"><b>${esc(x)}</b></button>`).join('')}
           <button class="choice row-choice manual" data-act="wiz-teach-other"><b>Other</b><span>Type it in</span></button>
         </div>`;
+    }
+    if (w.step === 'q-attend') {
+      return `${head('q-attend', 'Could you attend any of the teaching?')}${yesNo('attend', 'Yes, some of it', 'No, none of it')}`;
+    }
+    if (w.step === 'segments') {
+      const segs = w.segments || [];
+      return `${head('segments', 'When were you working instead?')}
+        <p class="muted small" style="margin:-8px 4px 12px">Teaching was ${t12(w.start)} to ${t12(w.finish)}. Only the time you were working is claimed.</p>
+        <div class="seg-list">${segs.map(([s, f], i) => `<div class="seg-row">
+            <input type="time" data-seg="${i}" data-end="0" value="${esc(s)}" min="${esc(w.start)}" max="${esc(w.finish)}" aria-label="Working from">
+            <span>to</span>
+            <input type="time" data-seg="${i}" data-end="1" value="${esc(f)}" min="${esc(w.start)}" max="${esc(w.finish)}" aria-label="Working until">
+            ${segs.length > 1 ? `<button type="button" class="seg-del" data-act="seg-del" data-i="${i}" aria-label="Remove">✕</button>` : ''}
+          </div>`).join('')}</div>
+        ${segs.length < 4 ? '<button class="link" data-act="seg-add">+ Add another time</button>' : ''}
+        ${foot('<button class="btn primary huge" data-act="seg-next">Next</button>')}`;
     }
     if (w.step === 4) {
       const picked = reasonsOf(w.reason);
@@ -453,6 +471,9 @@
     const teaching = isTeaching(w);
     if (teaching) bits.push(w.kind === 'cancelled' ? 'Teaching cancelled' : 'Missed teaching');
     if (teaching && w.rescheduled === false) bits.push('not rescheduled');
+    if (w.step === 4 && w.kind === 'missed' && w.partial && (w.segments || []).length) {
+      bits.push(`working ${w.segments.map(([s, f]) => `${t12(s)}–${t12(f)}`).join(', ')}`);
+    }
     if (w.date) bits.push(fmtDay(w.date));
     if (pos > 2 && w.start) bits.push(teaching ? `from ${t12(w.start)}` : `rostered ${t12(w.start)}`);
     if (pos > 3 && w.finish) bits.push(teaching ? `to ${t12(w.finish)}` : `finished ${t12(w.finish)}`);
@@ -472,12 +493,31 @@
     const m = minutesOf(wiz);
     if (!m || m > 16 * 60) { toast('That finish time doesn’t look right — check it'); render(); return; }
     wiz.manualFinish = false;
+    // New teaching times: any working periods entered earlier no longer apply.
+    if (isTeaching(wiz)) { wiz.segments = null; wiz.partial = false; }
     wizGo(isTeaching(wiz) ? 'tname' : 4);
   }
   function wizNotEligible(why) { wiz.whyNot = why; wizGo('not-eligible'); }
-  // After "Which teaching?": ask the clinical reason only if there was clinical work to claim.
+  // After "Which teaching?": missed teaching asks whether any of it was attended; the clinical
+  // reason is asked only when there is clinical work to claim.
   function afterTeachingName() {
-    if (wiz.clinicalWork) wizGo(4); else wizLog();
+    if (wiz.kind === 'missed') wizGo('q-attend');
+    else if (wiz.clinicalWork) wizGo(4);
+    else wizLog();
+  }
+  // The parts of the teaching time spent working: the whole session, or the parts they entered.
+  const workPeriods = () => (wiz.kind === 'missed' && wiz.partial ? wiz.segments : [[wiz.start, wiz.finish]]);
+  function checkSegments() {
+    const segs = wiz.segments || [];
+    if (!segs.length) return 'Add when you were working';
+    for (const [s, f] of segs) {
+      if (!/^\d\d:\d\d$/.test(s || '') || !/^\d\d:\d\d$/.test(f || '')) return 'Enter both times for each part';
+      if (f <= s) return 'Each part must finish after it starts';
+      if (s < wiz.start || f > wiz.finish) return `Times must be within the teaching (${t12(wiz.start)} to ${t12(wiz.finish)})`;
+    }
+    const sorted = [...segs].sort((a, b) => a[0].localeCompare(b[0]));
+    for (let i = 1; i < sorted.length; i++) if (sorted[i][0] < sorted[i - 1][1]) return 'The parts overlap — check the times';
+    return '';
   }
   function wizLog() {
     const kind = KINDS[wiz.kind] && wiz.kind !== 'unprovided' ? wiz.kind : 'late';
@@ -487,16 +527,20 @@
       if (!reasonsOf(wiz.reason).length) { toast('Choose a reason'); return; }
       if (hasOther(wiz.reason) && !wiz.details.trim()) { toast('Please specify “Other”'); $('[data-wiz=details]')?.focus(); return; }
     }
-    const base = { date: wiz.date, start: wiz.start, finish: wiz.finish, covid: 'No', sentAt: null };
+    // One claim per period worked (a whole session, or the parts of it entered for missed teaching).
+    const periods = teaching ? workPeriods() : [[wiz.start, wiz.finish]];
     const made = [];
-    if (overtime) {
-      const entry = { id: uid(), kind, ...base, reason: reasonsOf(wiz.reason).join(','), details: hasOther(wiz.reason) ? wiz.details.trim() : '' };
-      if (teaching) entry.teaching = wiz.teaching.trim();
-      made.push(entry);
-    }
-    // Teaching not rescheduled: a separate claim at the ordinary rate, held for 4 weeks.
-    if (teaching && wiz.rescheduled === false) {
-      made.push({ id: uid(), kind: 'unprovided', cause: kind, ...base, reason: '', details: '', teaching: wiz.teaching.trim(), confirmed: false });
+    for (const [start, finish] of periods) {
+      const base = { date: wiz.date, start, finish, covid: 'No', sentAt: null };
+      if (overtime) {
+        const entry = { id: uid(), kind, ...base, reason: reasonsOf(wiz.reason).join(','), details: hasOther(wiz.reason) ? wiz.details.trim() : '' };
+        if (teaching) entry.teaching = wiz.teaching.trim();
+        made.push(entry);
+      }
+      // Teaching not rescheduled: a separate claim at the ordinary rate, held for 4 weeks.
+      if (teaching && wiz.rescheduled === false) {
+        made.push({ id: uid(), kind: 'unprovided', cause: kind, ...base, reason: '', details: '', teaching: wiz.teaching.trim(), confirmed: false });
+      }
     }
     if (!made.length) { wizNotEligible('Teaching that was rescheduled, with no clinical work in its place, can’t be claimed.'); return; }
     state.entries.push(...made);
@@ -954,6 +998,7 @@
     const summary = `<p><b>${p.entries.length} day${p.entries.length === 1 ? '' : 's'}</b> · ${fmtMins(p.meta.total.mins)}${hourlyRate() ? ` · ${money(p.meta.total.amount)}` : ''}</p>`;
     if (p.view === 'email') {
       body.innerHTML = `${summary}
+        <button type="button" class="btn outline preview-btn" data-act="preview-claim" ${wait}>Preview the form</button>
         <ol class="send-steps">
           <li class="addr-step"><span class="n">1</span><div><b>Copy the email address</b></div>
             <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button>
@@ -1058,6 +1103,12 @@
     'wiz-answer'(el) {
       const yes = el.dataset.a === 'yes';
       if (el.dataset.q === 'clinwork') { wiz.clinicalWork = yes; wizGo('q-resched'); return; }
+      if (el.dataset.q === 'attend') {
+        wiz.partial = yes;
+        if (yes && !(wiz.segments || []).length) wiz.segments = [[wiz.start, wiz.finish]];
+        wizGo(yes ? 'segments' : 4);
+        return;
+      }
       if (el.dataset.q === 'resched') {
         wiz.rescheduled = yes;
         if (yes && !wiz.clinicalWork) wizNotEligible('Teaching that was rescheduled, with no clinical work in its place, can’t be claimed.');
@@ -1075,6 +1126,19 @@
       afterTeachingName();
     },
     'wiz-home'() { wiz = null; render(); scrollTop(); },
+    'seg-add'() {
+      const segs = wiz.segments || (wiz.segments = []);
+      const from = segs.length ? segs[segs.length - 1][1] : wiz.start;
+      segs.push([from, wiz.finish]);
+      render();
+    },
+    'seg-del'(el) { wiz.segments.splice(Number(el.dataset.i), 1); render(); },
+    'seg-next'() {
+      const err = checkSegments();
+      if (err) { toast(err); return; }
+      wiz.segments.sort((a, b) => a[0].localeCompare(b[0]));
+      wizGo(4);
+    },
     'held-ok'(el) {
       const e = state.entries.find((x) => x.id === el.dataset.id);
       if (e) { e.confirmed = true; save(); render(); toast('Ready to claim'); }
@@ -1088,7 +1152,9 @@
     'wiz-manual-start'() { wiz.manualStart = true; render(); },
     'wiz-manual-finish'() {
       wiz.manualFinish = true;
-      if (!wiz.finish) wiz.finish = wiz.date === isoDate(new Date()) && hhmm(new Date()) > wiz.start ? hhmm(new Date()) : addMins(wiz.start, 60);
+      if (!wiz.finish) {
+        wiz.finish = !isTeaching(wiz) && wiz.date === isoDate(new Date()) && hhmm(new Date()) > wiz.start ? hhmm(new Date()) : addMins(wiz.start, 60);
+      }
       render();
     },
     'wiz-next'() {
@@ -1126,7 +1192,7 @@
       // Back from a typed time returns to that step's quick choices first.
       if (wiz.step === 1 && wiz.manualDate) { wiz.manualDate = false; render(); return; }
       if (wiz.step === 2 && wiz.manualStart && !isTeaching(wiz)) { wiz.manualStart = false; render(); return; }
-      if (wiz.step === 3 && wiz.manualFinish && !isTeaching(wiz)) { wiz.manualFinish = false; render(); return; }
+      if (wiz.step === 3 && wiz.manualFinish) { wiz.manualFinish = false; render(); return; }
       if (wiz.step === 'tname' && wiz.otherTeaching) { wiz.otherTeaching = false; render(); return; }
       const prev = wiz.hist.length ? wiz.hist.pop() : 0;
       // Going back past a yes/no question resets a changed kind (e.g. cancelled → missed).
@@ -1161,6 +1227,15 @@
       }
     },
     'send-view'(el) { if (pendingSend) { pendingSend.view = el.dataset.view; renderSend(); } },
+    // Show the filled-in form before sending. iPhone opens it in its PDF viewer.
+    'preview-claim'() {
+      const p = pendingSend;
+      if (!p || !p.file) return;
+      const url = URL.createObjectURL(p.file);
+      const win = window.open(url, '_blank');
+      if (!win) download(p.file, p.meta.filename);
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    },
     'copy-to'() {
       const ok = copyText(recipient());
       const b = $('#copy-btn'); if (ok && b) { b.textContent = 'Copied ✓'; b.classList.add('copied'); }
@@ -1253,6 +1328,11 @@
     if (key) { state.settings[key] = e.target.value; save(); return; }
     const wk = e.target.dataset && e.target.dataset.wiz;
     if (wk && wiz) { wiz[wk] = e.target.value; return; }
+    if (e.target.dataset && e.target.dataset.seg !== undefined && wiz && wiz.segments) {
+      const seg = wiz.segments[Number(e.target.dataset.seg)];
+      if (seg) seg[Number(e.target.dataset.end)] = e.target.value;
+      return;
+    }
     const form = e.target.closest('form');
     if (form && form.querySelector('#result')) refreshLog(form);
   });
