@@ -37,6 +37,7 @@ repository **Settings → Pages → Deploy from a branch**, choose the branch an
 
 A second app for logging unrostered overtime and emailing the Alfred Health *Unrostered Overtime Claim Form*.
 
+- **First open:** opened in a browser, it first shows step-by-step instructions to add it to the Home Screen (on iPhone the Home Screen app keeps its own storage, so setting up in Safari first would mean doing it twice). It can be skipped.
 - **Set up once:** name, level with its payslip pay code (Intern HM11, HMO 2–3 HM12–13, Registrar 1–6+ HM25–30) and a finger-drawn signature, then a "Setup complete" page.
 - **Landing page:** "Log overtime" or "Fill out overtime form".
 - **Log overtime:** which day (today, yesterday, day before or pick a date) → rostered finish (8:30am, 12pm, 1pm, 5pm, 5:30pm, 6pm, 9:30pm, any time entered manually before, or Manual) → actual finish (15/30/45/60 mins late, or Manual) → reason (the six numbered reasons from the form). The expected pay is then shown: the first 2 hours of each day at 150%, the rest at 200%, using the AMA Victoria Doctors in Training Agreement 2022–2026 rates as at 1 March 2025 plus the 6% increase under the October 2026 MOU (hourly = weekly rate ÷ 38 for interns/HMOs, ÷ 43 for registrars).

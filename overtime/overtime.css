@@ -190,3 +190,12 @@ body.has-foot main#view { padding-bottom: 160px; }
 #view:has(#log-form) { padding-top: 12px; }
 .wiz-head + .wiz-sofar + .note, .wiz-sofar + .note { margin: 8px 0 0; }
 .section-title .muted { text-transform: none; letter-spacing: 0; font-weight: 500; }
+
+/* ---------- Add to Home Screen guide ---------- */
+.install-guide h2 { font-size: 24px; line-height: 1.2; }
+.install-steps { list-style: none; margin: 20px 0 16px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.install-steps li { display: flex; gap: 12px; align-items: flex-start; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; font-size: 17px; line-height: 1.35; }
+.install-steps .n { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-text); font-weight: 800; font-size: 15px; }
+.install-steps small { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
+.install-steps .inline-ico { width: 22px; height: 22px; vertical-align: -5px; color: var(--accent); }
+.install-guide .link { display: block; margin: 8px auto 0; }

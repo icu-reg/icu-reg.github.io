@@ -119,6 +119,41 @@
   const APP_URL = new URL('./', location.href).href;
   const SHARE_ICON = '<svg class="inline-ico" viewBox="0 0 24 24" aria-label="Share"><path d="M12 3v12M8 6.5 12 3l4 3.500M6 10.500H5a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8.500a1 1 0 0 0-1-1h-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const standalone = () => window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+  const MORE_ICON = '<svg class="inline-ico" viewBox="0 0 24 24" aria-label="More"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>';
+  const ADD_ICON = '<svg class="inline-ico" viewBox="0 0 24 24" aria-label="Add to Home Screen"><rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+  let installPrompt = null; // Android / desktop Chrome offer a one-tap install
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; if (!state.settings.onboarded) render(); });
+
+  // Shown before setup when the app is opened in a browser: on iPhone the Home Screen app keeps its
+  // own storage, so setting up in Safari first would mean doing it all again.
+  function installGuideView() {
+    const ua = navigator.userAgent;
+    const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const otherBrowser = ios && /CriOS|FxiOS|EdgiOS/.test(ua);
+    let steps;
+    if (installPrompt) {
+      steps = `<button class="btn primary huge" data-act="install-app">Install the app</button>`;
+    } else if (ios) {
+      steps = `<ol class="install-steps">
+          <li><span class="n">1</span><div>Tap ${SHARE_ICON} <b>Share</b> ${otherBrowser ? 'in the address bar at the top' : 'in Safari’s bottom bar'}
+            ${otherBrowser ? '' : `<small>Don’t see it? Tap ${MORE_ICON} first, then <b>Share</b>.</small>`}</div></li>
+          <li><span class="n">2</span><div>Scroll down and tap ${ADD_ICON} <b>Add to Home Screen</b>
+            <small>If it isn’t there, tap <b>View More</b> or <b>Edit Actions</b> at the bottom of the list.</small></div></li>
+          <li><span class="n">3</span><div>Tap <b>Add</b> in the top right corner</div></li>
+          <li><span class="n">4</span><div>Close this page and open <b>Overtime</b> from your Home Screen</div></li>
+        </ol>`;
+    } else {
+      steps = `<p>Open this page on your iPhone in <b>Safari</b>, then tap ${SHARE_ICON} <b>Share</b> → <b>Add to Home Screen</b>.</p>`;
+    }
+    return `<div class="welcome install-guide">
+      <img src="icons/icon-180.png" alt="" class="welcome-icon">
+      <h2>First, add Overtime Claims to your Home Screen</h2>
+      <p class="muted">It then opens like a normal app, works without signal, and keeps your details and overtime saved.</p>
+      ${steps}
+      <button class="link small" data-act="skip-install-guide">Skip — keep using it in the browser</button>
+    </div>`;
+  }
+
   function installCard() {
     if (standalone() || state.settings.hideInstall) return '';
     const ua = navigator.userAgent;
@@ -148,6 +183,11 @@
     document.querySelectorAll('.tabbar button').forEach((b) => {
       if (b.dataset.tab === route.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
+    if (welcoming && !standalone() && !state.settings.skipInstallGuide) {
+      $('#title').textContent = 'Welcome';
+      view.innerHTML = installGuideView();
+      return;
+    }
     if (welcoming) {
       $('#title').textContent = 'Set up';
       view.innerHTML = welcomeView();
@@ -862,6 +902,16 @@
     },
     'sheet-cancel'() { closeSheet(); },
     'hide-install'() { state.settings.hideInstall = true; save(); render(); },
+    'skip-install-guide'() {
+      if (!confirm('Your details and overtime are kept in this browser only. If you add the app to your Home Screen later, you will need to set it up again. Continue in the browser?')) return;
+      state.settings.skipInstallGuide = true; state.settings.hideInstall = true; save(); render();
+    },
+    async 'install-app'() {
+      if (!installPrompt) return;
+      installPrompt.prompt();
+      await installPrompt.userChoice.catch(() => {});
+      installPrompt = null; render();
+    },
     async 'share-app'() {
       const data = { title: 'Overtime Claims', text: 'Overtime Claims — log unrostered overtime and email the claim form in seconds. Open in Safari, then Share → Add to Home Screen.', url: APP_URL };
       if (navigator.share) { try { await navigator.share(data); return; } catch (e) { if (e.name === 'AbortError') return; } }
