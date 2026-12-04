@@ -173,3 +173,18 @@ body.has-foot #toast { bottom: calc(var(--tabbar-h, 80px) + 150px); }
 .send-steps .btn { flex: none; width: auto; min-height: 42px; padding: 8px 16px; margin: 0; }
 .send-steps .btn.copied { background: var(--accent); color: var(--accent-text); }
 .welcome.done h2 { margin-top: 8px; }
+
+/* ---------- app shell ----------
+   Only the middle of the screen scrolls. On iPhone, scrolling the whole page lets the bounce at the
+   end drag the bottom tab bar up with it; scrolling inside #view keeps the bar fixed in place. */
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden; }
+.topbar { position: relative; flex: none; }
+main#view {
+  flex: 1 1 auto; min-height: 0; width: 100%; max-width: none; margin: 0;
+  overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  padding: 16px max(16px, calc((100% - 608px) / 2)) 24px;
+}
+.tabbar { position: relative; flex: none; }
+body.has-foot main#view { padding-bottom: 160px; }
+#view:has(#log-form) { padding-top: 12px; }

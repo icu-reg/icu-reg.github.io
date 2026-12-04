@@ -11,16 +11,19 @@
   // Weekly rates, Victorian Doctors in Training Agreement 2022-2026 (AMA Victoria/ASMOF), as at the first
   // full pay period on or after 1 March 2025. Hourly rate = weekly rate / ordinary weekly hours.
   const RATES_FROM = '1 March 2025';
+  // Plus the 6% increase for doctors in training under the October 2026 MOU.
+  const MOU_UPLIFT = 1.06;
+  // [id, name, weekly rate, ordinary weekly hours, pay code as shown on the payslip]
   const LEVELS = [
-    ['intern', 'Intern', 1638.49, 38],
-    ['hmo2', 'HMO Year 2', 1742.45, 38],
-    ['hmo3', 'HMO Year 3', 1888.94, 38],
-    ['reg1', 'Registrar Year 1', 2481.70, 43],
-    ['reg2', 'Registrar Year 2', 2623.33, 43],
-    ['reg3', 'Registrar Year 3', 2723.30, 43],
-    ['reg4', 'Registrar Year 4', 2859.75, 43],
-    ['reg5', 'Registrar Year 5', 3253.02, 43],
-    ['reg6', 'Registrar Year 6 and above', 3415.81, 43],
+    ['intern', 'Intern', 1638.49, 38, 'HM11'],
+    ['hmo2', 'HMO Year 2', 1742.45, 38, 'HM12'],
+    ['hmo3', 'HMO Year 3', 1888.94, 38, 'HM13'],
+    ['reg1', 'Registrar Year 1', 2481.70, 43, 'HM25'],
+    ['reg2', 'Registrar Year 2', 2623.33, 43, 'HM26'],
+    ['reg3', 'Registrar Year 3', 2723.30, 43, 'HM27'],
+    ['reg4', 'Registrar Year 4', 2859.75, 43, 'HM28'],
+    ['reg5', 'Registrar Year 5', 3253.02, 43, 'HM29'],
+    ['reg6', 'Registrar Year 6 and above', 3415.81, 43, 'HM30'],
   ];
   const level = (id) => LEVELS.find((l) => l[0] === id);
 
@@ -86,7 +89,7 @@
     const custom = parseFloat(state.settings.customRate);
     if (custom > 0) return custom;
     const l = level(state.settings.level);
-    return l ? l[2] / l[3] : 0;
+    return l ? (l[2] * MOU_UPLIFT) / l[3] : 0;
   }
   function payOf(mins) {
     const first = Math.min(mins, FIRST_HOURS * 60), rest = Math.max(0, mins - FIRST_HOURS * 60);
@@ -205,11 +208,17 @@
     if (w.step === 1) {
       const today = isoDate(new Date());
       const day = (off) => isoDate(Date.now() + off * 864e5);
+      if (w.manualDate) {
+        // iPhone fills in today the moment the calendar opens, so wait for Next rather than moving on.
+        return `${head(1, 'Which day?')}
+          <input type="date" class="big-time" data-wiz="date" value="${esc(w.date || today)}" max="${today}" aria-label="Date">
+          <p class="center muted small" style="margin-top:10px">Tap the date to change it, then Next.</p>
+          ${foot('<button class="btn primary huge" data-act="wiz-date-typed">Next</button>')}`;
+      }
       return `${head(1, 'Which day?')}
         <div class="choices">
           ${[['Today', 0], ['Yesterday', -1], ['Day before', -2]].map(([label, off]) => `<button class="choice" data-act="wiz-date" data-date="${day(off)}"><b>${label}</b><span>${esc(fmtDay(day(off)))}</span></button>`).join('')}
-          <label class="choice picker"><b>Pick a date</b><span>Opens the calendar</span>
-            <input type="date" data-wiz-pick="date" max="${today}" aria-label="Pick a date"></label>
+          <button class="choice manual" data-act="wiz-manual-date"><b>Pick a date</b><span>Opens the calendar</span></button>
         </div>`;
     }
     if (w.step === 2) {
@@ -242,7 +251,7 @@
     if (w.step === 4) {
       return `${head(4, 'Reason for overtime?')}
         <div class="choices">${Object.entries(REASONS).map(([n, r]) => `<button class="choice reason-choice ${w.reason === n ? 'on' : ''}" data-act="wiz-reason" data-reason="${n}">
-          <b class="num">${n}</b><span><b>${esc(r.short)}</b>${esc(r.desc)}</span></button>`).join('')}</div>
+          <b class="num">${n}</b><span><b>${esc(r.short)}</b></span></button>`).join('')}</div>
         ${w.reason === '6' ? `<input class="big-input" data-wiz="details" value="${esc(w.details)}" maxlength="60" placeholder="Please specify (goes on the form)" aria-label="Please specify">
           ${foot('<button class="btn primary huge" data-act="wiz-log">Log this day</button>')}` : ''}`;
     }
@@ -277,7 +286,8 @@
     return bits.join(' · ');
   }
 
-  function wizGo(step) { wiz.step = step; render(); window.scrollTo(0, 0); }
+  const scrollTop = () => { const v = $('#view'); if (v) v.scrollTop = 0; };
+  function wizGo(step) { wiz.step = step; render(); scrollTop(); }
   function wizFinish(time) {
     wiz.finish = time;
     const m = minutesOf(wiz);
@@ -373,9 +383,9 @@
       ${f('employeeId', 'Employee number (optional)', 'inputmode="numeric"')}
       <h2 class="section-title">Pay</h2>
       <label class="field"><span>Level (top left corner of your payslip)</span>
-        <select data-setting="level"><option value="">Choose…</option>${LEVELS.map(([id, name]) => `<option value="${id}" ${st.level === id ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></label>
+        <select data-setting="level"><option value="">Choose…</option>${LEVELS.map(([id, name, , , code]) => `<option value="${id}" ${st.level === id ? 'selected' : ''}>${esc(name)} (${code})</option>`).join('')}</select></label>
       ${f('customRate', 'Your own hourly rate (optional, overrides level)', 'inputmode="decimal" placeholder="e.g. 63.33"')}
-      <p class="muted small" style="margin:-6px 4px 0">Rates from the AMA Victoria Doctors in Training Agreement 2022–2026, as at ${RATES_FROM}. Each day: first 2 hours at 150%, then 200%.</p>
+      <p class="muted small" style="margin:-6px 4px 0">Rates from the AMA Victoria Doctors in Training Agreement 2022–2026 (as at ${RATES_FROM}) plus the 6% MOU increase. Each day: first 2 hours at 150%, then 200%.</p>
       <h2 class="section-title">Email</h2>
       ${f('emailTo', 'Send claims to', `type="email" inputmode="email" autocapitalize="off" placeholder="${DEFAULT_TO}"`)}
       <h2 class="section-title">Signature</h2>
@@ -423,8 +433,8 @@
         <h2>Your level</h2>
         <p class="muted">This can be found on your payslip in the top left corner.</p>
         ${dots}
-        <div class="list">${LEVELS.map(([id, name]) => `<button class="row" data-act="pick-level" data-level="${id}">
-          <span class="body"><span class="line1">${esc(name)}</span></span>
+        <div class="list">${LEVELS.map(([id, name, , , code]) => `<button class="row" data-act="pick-level" data-level="${id}">
+          <span class="body"><span class="line1">${esc(name)}</span><span class="line2">${code}</span></span>
           <span class="chev" aria-hidden="true">${st.level === id ? '✓' : '›'}</span></button>`).join('')}</div>
         <button class="btn outline" data-act="welcome-next">Skip for now</button>
         ${back}
@@ -451,7 +461,7 @@
   }
   function finishWelcome() {
     state.settings.onboarded = true; save();
-    route = { tab: 'log' }; wiz = null; render(); window.scrollTo(0, 0);
+    route = { tab: 'log' }; wiz = null; render(); scrollTop();
   }
   // Someone who already uses On-Call Log in this browser gets their details filled in for them.
   function borrowOnCallDetails() {
@@ -742,6 +752,12 @@
   const actions = {
     'set-field'(el) { formOf(el).querySelector(`[name="${el.dataset.target}"]`).value = el.dataset.value; refreshLog(formOf(el)); },
     'wiz-date'(el) { wiz.date = el.dataset.date; wizGo(2); },
+    'wiz-manual-date'() { wiz.manualDate = true; wiz.date = wiz.date || isoDate(new Date()); render(); },
+    'wiz-date-typed'() {
+      if (!wiz.date) { toast('Choose the date'); return; }
+      if (wiz.date > isoDate(new Date())) { toast('That date is in the future'); return; }
+      wiz.manualDate = false; wizGo(2);
+    },
     'wiz-begin'() { wiz = newWiz(); wizGo(1); },
     'wiz-start'(el) { wiz.start = el.dataset.time; wiz.manualStart = false; wiz.finish = ''; wizGo(3); },
     'wiz-manual-start'() { wiz.manualStart = true; render(); },
@@ -771,6 +787,7 @@
     'wiz-log'() { wizLog(); },
     'wiz-back'() {
       // Back from a typed time returns to that step's quick choices first.
+      if (wiz.step === 1 && wiz.manualDate) { wiz.manualDate = false; render(); return; }
       if (wiz.step === 2 && wiz.manualStart) { wiz.manualStart = false; render(); return; }
       if (wiz.step === 3 && wiz.manualFinish) { wiz.manualFinish = false; render(); return; }
       wizGo(Math.max(0, wiz.step - 1));
@@ -825,15 +842,15 @@
     'remove-signature'() { if (confirm('Remove your saved signature?')) { delete state.settings.signature; save(); render(); } },
     'welcome-next'() {
       if (welcomeStep === 0 && !(state.settings.name || '').trim()) { toast('Please enter your name'); $('[data-setting=name]')?.focus(); return; }
-      welcomeStep += 1; render(); window.scrollTo(0, 0);
+      welcomeStep += 1; render(); scrollTop();
     },
-    'welcome-back'() { welcomeStep = Math.max(0, welcomeStep - 1); render(); window.scrollTo(0, 0); },
-    'pick-level'(el) { state.settings.level = el.dataset.level; save(); welcomeStep = 2; render(); window.scrollTo(0, 0); },
+    'welcome-back'() { welcomeStep = Math.max(0, welcomeStep - 1); render(); scrollTop(); },
+    'pick-level'(el) { state.settings.level = el.dataset.level; save(); welcomeStep = 2; render(); scrollTop(); },
     'welcome-finish'() {
       if (!sigPad || !sigPad.drawn) { toast('Sign in the box, or tap Skip'); return; }
-      state.settings.signature = sigPad.export(); sigPad = null; save(); welcomeStep = 3; render(); window.scrollTo(0, 0);
+      state.settings.signature = sigPad.export(); sigPad = null; save(); welcomeStep = 3; render(); scrollTop();
     },
-    'welcome-skip-sign'() { sigPad = null; welcomeStep = 3; render(); window.scrollTo(0, 0); },
+    'welcome-skip-sign'() { sigPad = null; welcomeStep = 3; render(); scrollTop(); },
     'welcome-done'() { finishWelcome(); },
     backup() {
       const blob = new Blob([JSON.stringify({ app: 'overtime-claims', exported: new Date().toISOString(), ...state }, null, 2)], { type: 'application/json' });
@@ -854,7 +871,7 @@
     if (tab) {
       if (!state.settings.onboarded) return;
       if (tab.dataset.tab === 'log' && wiz && wiz.step === 5) wiz = null;
-      route = { tab: tab.dataset.tab }; render(); window.scrollTo(0, 0); return;
+      route = { tab: tab.dataset.tab }; render(); scrollTop(); return;
     }
     const el = e.target.closest('[data-act]');
     if (el && actions[el.dataset.act]) { e.preventDefault(); actions[el.dataset.act](el); }
@@ -871,12 +888,6 @@
     if (e.target.id === 'restore-file' && e.target.files[0]) restore(e.target.files[0]);
     const key = e.target.dataset && e.target.dataset.setting;
     if (key === 'level' && state.settings.onboarded) render();
-    // Calendar / clock pickers: a chosen value moves straight on to the next step.
-    const pk = e.target.dataset && e.target.dataset.wizPick;
-    if (pk && wiz && e.target.value) {
-      if (pk === 'date') { wiz.date = e.target.value; wizGo(2); }
-      return;
-    }
     const form = e.target.closest('form');
     if (form && form.querySelector('#result')) refreshLog(form);
   });
