@@ -258,7 +258,11 @@
       if (welcomeStep === 3) mountPad($('#sigpad'));
       return;
     }
-    if (route.tab === 'log') { $('#title').textContent = 'Log overtime'; view.innerHTML = logView(); }
+    if (route.tab === 'log') {
+      view.innerHTML = logView();
+      // The start screen has no title bar text; the steps show "Log overtime".
+      $('#title').textContent = wiz && wiz.step === 0 ? '' : 'Log overtime';
+    }
     else if (route.tab === 'claims') { $('#title').textContent = 'Claims'; view.innerHTML = claimsView(); }
     else { $('#title').textContent = 'My details'; view.innerHTML = meView(); }
     document.body.classList.toggle('has-foot', !!view.querySelector('.wiz-foot'));
@@ -355,13 +359,12 @@
     if (w.step === 0) {
       const u = unsent(), t = sumOf(u);
       return `${installCard()}
-        <h2 class="wiz-q" style="margin-top:8px">Overtime Claims</h2>
         ${deadlineNote(u)}
         ${unpaidNote()}
         ${dueBanners()}
         <div class="choices">
-          <button class="choice home-choice" data-act="wiz-begin"><b>Log overtime</b><span>${isRegistrar() ? 'Late finish or teaching time' : 'Add a day of overtime'}</span></button>
-          <button class="choice home-choice" data-act="send-all"><b>Create &amp; send overtime claim form</b><span>${u.length ? `${u.length} day${u.length === 1 ? '' : 's'} ready · ${fmtMins(t.mins)}${hourlyRate() ? ` · ${money(t.amount)}` : ''}` : 'Nothing logged yet'}</span></button>
+          <button class="choice home-choice main-choice" data-act="wiz-begin"><b>Log overtime</b></button>
+          <button class="choice home-choice main-choice" data-act="send-all"><b>Create overtime claim form</b></button>
         </div>
         ${u.length ? `<h2 class="section-title">Ready to send <span class="muted">· tap to edit</span></h2>
           <div class="list">${u.map((e) => entryRow(e)).join('')}</div>` : ''}

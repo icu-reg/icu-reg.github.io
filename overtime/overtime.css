@@ -254,3 +254,9 @@ body.has-foot main#view { padding-bottom: 160px; }
 .paid-box .btn { width: auto; min-height: 40px; padding: 8px 14px; margin: 0; flex: none; }
 button.unpaid-note { display: block; width: auto; border: 0; text-align: left; cursor: pointer; }
 a.btn { text-decoration: none; }
+
+/* ---------- simplified start screen ---------- */
+.home-choice.main-choice { align-items: center; justify-content: center; text-align: center; min-height: 110px; }
+.home-choice.main-choice b { font-size: 24px; }
+#view > .choices:first-child, #view > .deadline + .choices, #view > .unpaid-note + .choices { margin-top: 8px; }
+.topbar:has(#title:empty) { border-bottom-color: transparent; min-height: calc(env(safe-area-inset-top) + 12px); padding-bottom: 0; }
