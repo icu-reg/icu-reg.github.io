@@ -312,7 +312,7 @@
         <h2 class="wiz-q" style="margin-top:8px">Overtime Claims</h2>
         ${dueBanners()}
         <div class="choices">
-          <button class="choice home-choice" data-act="wiz-begin"><b>Log overtime</b><span>Late finish or teaching time</span></button>
+          <button class="choice home-choice" data-act="wiz-begin"><b>Log overtime</b><span>${isRegistrar() ? 'Late finish or teaching time' : 'Add a day of overtime'}</span></button>
           <button class="choice home-choice" data-act="send-all"><b>Create &amp; send overtime claim form</b><span>${u.length ? `${u.length} day${u.length === 1 ? '' : 's'} ready · ${fmtMins(t.mins)}${hourlyRate() ? ` · ${money(t.amount)}` : ''}` : 'Nothing logged yet'}</span></button>
         </div>
         ${u.length ? `<h2 class="section-title">Ready to send <span class="muted">· tap to edit</span></h2>
@@ -498,6 +498,14 @@
     wizGo(isTeaching(wiz) ? 'tname' : 4);
   }
   function wizNotEligible(why) { wiz.whyNot = why; wizGo('not-eligible'); }
+  // Teaching-time claims are for registrars; everyone else goes straight to a late finish.
+  const isRegistrar = () => String(state.settings.level || '').startsWith('reg');
+  function startLog() {
+    wiz = newWiz();
+    if (isRegistrar()) { wizGo('type'); return; }
+    wiz.kind = 'late';
+    wizGo(1);
+  }
   // After "Which teaching?": missed teaching asks whether any of it was attended; the clinical
   // reason is asked only when there is clinical work to claim.
   function afterTeachingName() {
@@ -1090,7 +1098,7 @@
       if (wiz.date > isoDate(new Date())) { toast('That date is in the future'); return; }
       wiz.manualDate = false; wizGo(2);
     },
-    'wiz-begin'() { wiz = newWiz(); wizGo('type'); },
+    'wiz-begin'() { startLog(); },
     'wiz-kind'(el) {
       wiz.kind = el.dataset.kind;
       // Teaching times are separate from rostered finishes, so don't carry the last rostered finish over.
@@ -1199,7 +1207,7 @@
       if (prev === 'type') wiz.kind = '';
       wiz.step = prev; render(); scrollTop();
     },
-    'wiz-more'() { wiz = newWiz(); wizGo('type'); },
+    'wiz-more'() { startLog(); },
     'pick-unit'(el) { const i = $('#sheet-form [name=unit]'); if (i) i.value = el.dataset.unit; },
     'wiz-undo'() {
       const ids = wiz.loggedIds || [wiz.loggedId];
