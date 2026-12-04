@@ -213,3 +213,10 @@ body.has-foot main#view { padding-bottom: 160px; }
 .reason-choice { padding: 6px 12px; }
 .choices:has(.reason-choice) { gap: 6px; }
 .reason-choice .num { width: 28px; height: 28px; }
+
+/* ---------- kinds of overtime, teaching claims ---------- */
+.kind-choice { flex-direction: column; align-items: flex-start; gap: 3px; min-height: 76px; }
+.kind-choice b { font-size: 19px; }
+.confirm-card { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; margin: 0 0 14px; }
+.confirm-card .btn-row .btn { min-height: 46px; }
+.tick.no { background: var(--line); color: var(--muted); }

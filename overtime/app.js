@@ -109,7 +109,21 @@
     }, { mins: 0, first: 0, rest: 0, amount: 0, count: 0 });
   }
   const byWhen = (a, b) => (a.date + a.start).localeCompare(b.date + b.start);
-  const unsent = () => state.entries.filter((e) => !e.sentAt).sort(byWhen);
+  // Kinds of overtime. Teaching claims always go on the form as reason 6 (Other).
+  const KINDS = { late: 'Late finish', cancelled: 'Teaching cancelled', missed: 'Missed teaching (clinical load)' };
+  const isTeaching = (e) => e.kind === 'cancelled' || e.kind === 'missed';
+  // Cancelled teaching may still be rescheduled, so it is held for 4 weeks from the teaching date
+  // and only becomes claimable once the person confirms it was not rescheduled.
+  const HOLD_DAYS = 28;
+  const holdUntil = (e) => { const d = parseDate(e.date); d.setDate(d.getDate() + HOLD_DAYS); return isoDate(d); };
+  const isHeld = (e) => e.kind === 'cancelled' && !e.confirmed && !e.sentAt;
+  const heldDue = () => state.entries.filter((e) => isHeld(e) && isoDate(new Date()) >= holdUntil(e)).sort(byWhen);
+  const heldWaiting = () => state.entries.filter((e) => isHeld(e) && isoDate(new Date()) < holdUntil(e)).sort(byWhen);
+  const unsent = () => state.entries.filter((e) => !e.sentAt && !isHeld(e)).sort(byWhen);
+  // One line describing an entry in lists.
+  const entrySummary = (e) => (isTeaching(e)
+    ? `${KINDS[e.kind]}${e.teaching ? `: ${e.teaching}` : ''}`
+    : `reason ${reasonText(e.reason)}`);
 
   let toastTimer;
   function toast(msg) {
@@ -219,7 +233,8 @@
 
   function newWiz() {
     return {
-      step: 0, date: '', start: state.settings.lastStart || '17:00', finish: '', reason: '', details: '', loggedId: null,
+      step: 0, hist: [], kind: '', teaching: '', whyNot: '',
+      date: '', start: state.settings.lastStart || '17:00', finish: '', reason: '', details: '', loggedId: null,
     };
   }
 
@@ -231,104 +246,179 @@
     return `${pad(Math.floor(x / 60))}:${pad(x % 60)}`;
   };
 
+  const TEACH_STARTS = ['07:30', '08:00', '12:00', '12:30', '13:00', '16:00'];
+  // Position of each step in the progress dots: late finish has 4 steps, teaching 5 (adds "Which teaching?").
+  const STEP_POS = { 1: 1, 2: 2, 3: 3, tname: 4, 4: 4 };
+
+  function entryRow(e, extra = '') {
+    const m = minutesOf(e), p = payOf(m);
+    return `<button class="row" data-act="edit" data-id="${esc(e.id)}">
+      <span class="body"><span class="line1">${esc(fmtDay(e.date))}</span>
+      <span class="line2">${t12(e.start)} to ${t12(e.finish)} · ${fmtMins(m)} · ${esc(entrySummary(e))}${extra}</span></span>
+      ${hourlyRate() ? `<span class="small" style="font-weight:600">${money(p.amount)}</span>` : ''}
+      <span class="chev" aria-hidden="true">›</span></button>`;
+  }
+
+  // Cancelled teaching: a banner for each claim whose 4 weeks are up.
+  function dueBanners() {
+    return heldDue().map((e) => `<div class="card confirm-card">
+        <p class="small muted">${esc(fmtDay(e.date))} · ${t12(e.start)} to ${t12(e.finish)}</p>
+        <p style="font-weight:700;margin:2px 0 6px">${esc(e.teaching || 'Teaching')} — 4 weeks are up</p>
+        <p style="margin-bottom:12px">Was it rescheduled to this pay cycle or the next?</p>
+        <div class="btn-row"><button class="btn primary" data-act="held-ok" data-id="${esc(e.id)}">No — claim it</button>
+          <button class="btn outline" data-act="held-no" data-id="${esc(e.id)}">Yes — remove</button></div>
+      </div>`).join('');
+  }
+  const waitingSection = () => (heldWaiting().length
+    ? `<h2 class="section-title">Waiting 4 weeks <span class="muted">· cancelled teaching</span></h2>
+      <div class="list">${heldWaiting().map((e) => entryRow(e, ` · claim from ${esc(fmtDay(holdUntil(e)))}`)).join('')}</div>`
+    : '');
+
   function logView() {
     if (!wiz) wiz = newWiz();
     const w = wiz;
-    const head = (n, q) => `<div class="wiz-head">
+    const teaching = isTeaching(w);
+    const total = teaching ? 5 : 4;
+    const head = (step, q) => {
+      const n = teaching && step === 4 ? 5 : STEP_POS[step];
+      return `<div class="wiz-head">
         <button class="link" data-act="wiz-back">‹ Back</button>
-        <span class="wiz-dots" aria-label="Step ${n} of 4">${[1, 2, 3, 4].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>
+        <span class="wiz-dots" aria-label="Step ${n} of ${total}">${Array.from({ length: total }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>
       </div>
       ${n > 1 ? `<p class="wiz-sofar">${esc(soFar())}</p>` : ''}
-      ${n === 2 && alreadyLogged(w.date) ? `<p class="note">You already have overtime logged for ${esc(fmtDay(w.date))}. Carry on only if this is a separate occasion.</p>` : ''}
+      ${step === 2 && !teaching && alreadyLogged(w.date) ? `<p class="note">You already have overtime logged for ${esc(fmtDay(w.date))}. Carry on only if this is a separate occasion.</p>` : ''}
       <h2 class="wiz-q">${q}</h2>`;
+    };
+    const plainHead = (q) => `<div class="wiz-head"><button class="link" data-act="wiz-back">‹ Back</button><span></span></div><h2 class="wiz-q">${q}</h2>`;
+    const yesNo = (q, yes = 'Yes', no = 'No') => `<div class="choices">
+        <button class="choice" data-act="wiz-answer" data-q="${q}" data-a="yes"><b>${yes}</b></button>
+        <button class="choice" data-act="wiz-answer" data-q="${q}" data-a="no"><b>${no}</b></button></div>`;
 
     if (w.step === 0) {
       const u = unsent(), t = sumOf(u);
       return `${installCard()}
         <h2 class="wiz-q" style="margin-top:8px">Overtime Claims</h2>
+        ${dueBanners()}
         <div class="choices">
-          <button class="choice home-choice" data-act="wiz-begin"><b>Log overtime</b><span>Add a day of overtime</span></button>
+          <button class="choice home-choice" data-act="wiz-begin"><b>Log overtime</b><span>Late finish or teaching time</span></button>
           <button class="choice home-choice" data-act="send-all"><b>Create &amp; send overtime claim form</b><span>${u.length ? `${u.length} day${u.length === 1 ? '' : 's'} ready · ${fmtMins(t.mins)}${hourlyRate() ? ` · ${money(t.amount)}` : ''}` : 'Nothing logged yet'}</span></button>
         </div>
         ${u.length ? `<h2 class="section-title">Ready to send <span class="muted">· tap to edit</span></h2>
-          <div class="list">${u.map((e) => {
-            const m = minutesOf(e), p = payOf(m);
-            return `<button class="row" data-act="edit" data-id="${esc(e.id)}">
-              <span class="body"><span class="line1">${esc(fmtDay(e.date))}</span>
-              <span class="line2">${t12(e.start)} to ${t12(e.finish)} · ${fmtMins(m)} · reason ${reasonText(e.reason)}</span></span>
-              ${hourlyRate() ? `<span class="small" style="font-weight:600">${money(p.amount)}</span>` : ''}
-              <span class="chev" aria-hidden="true">›</span></button>`;
-          }).join('')}</div>` : ''}`;
+          <div class="list">${u.map((e) => entryRow(e)).join('')}</div>` : ''}
+        ${waitingSection()}`;
+    }
+    if (w.step === 'type') {
+      return `${plainHead('What kind of overtime?')}
+        <div class="choices">
+          <button class="choice kind-choice" data-act="wiz-kind" data-kind="late"><b>Late finish</b><span>You stayed past your rostered finish</span></button>
+          <button class="choice kind-choice" data-act="wiz-kind" data-kind="cancelled"><b>Teaching time cancelled</b><span>Your protected teaching didn’t go ahead</span></button>
+          <button class="choice kind-choice" data-act="wiz-kind" data-kind="missed"><b>Couldn’t attend teaching</b><span>Clinical load kept you from teaching time</span></button>
+        </div>`;
+    }
+    if (w.step === 'q-cancelled') return `${plainHead('Was the teaching cancelled?')}${yesNo('cancelled')}`;
+    if (w.step === 'q-clinical') return `${plainHead('Were you unable to attend teaching because of clinical load?')}${yesNo('clinical')}`;
+    if (w.step === 'q-resched') {
+      return `${plainHead('Was it rescheduled to this pay cycle or the next?')}${yesNo('resched', 'Yes', 'No / not yet')}
+        <p class="muted small" style="margin:12px 4px 0">If it hasn’t been rescheduled yet, the claim is held for 4 weeks from the teaching date. The app will then ask you to confirm before it can be sent.</p>`;
+    }
+    if (w.step === 'not-eligible') {
+      return `<div class="done">
+          <div class="tick no" aria-hidden="true">✕</div>
+          <h2 class="wiz-q" style="text-align:center">Not eligible to claim</h2>
+          <p class="center muted">${esc(w.whyNot)}</p>
+          ${foot('<button class="btn primary huge" data-act="wiz-home">Back to start</button>')}
+        </div>`;
     }
     if (w.step === 1) {
+      const q = teaching ? 'Which day was the teaching?' : 'Which day?';
       const today = isoDate(new Date());
       const day = (off) => isoDate(Date.now() + off * 864e5);
       if (w.manualDate) {
         // iPhone fills in today the moment the calendar opens, so wait for Next rather than moving on.
-        return `${head(1, 'Which day?')}
+        return `${head(1, q)}
           <input type="date" class="big-time" data-wiz="date" value="${esc(w.date || today)}" max="${today}" aria-label="Date">
           <p class="center muted small" style="margin-top:10px">Tap the date to change it, then Next.</p>
           ${foot('<button class="btn primary huge" data-act="wiz-date-typed">Next</button>')}`;
       }
-      return `${head(1, 'Which day?')}
+      return `${head(1, q)}
         <div class="choices">
           ${[['Today', 0], ['Yesterday', -1], ['Day before', -2]].map(([label, off]) => `<button class="choice" data-act="wiz-date" data-date="${day(off)}"><b>${label}</b><span>${esc(fmtDay(day(off)))}</span></button>`).join('')}
           <button class="choice manual" data-act="wiz-manual-date"><b>Pick a date</b><span>Opens the calendar</span></button>
         </div>`;
     }
     if (w.step === 2) {
+      const q = teaching ? 'What time was teaching meant to start?' : 'Rostered finish time?';
       if (w.manualStart) {
-        return `${head(2, 'Rostered finish time?')}
-          <input type="time" class="big-time" data-wiz="start" value="${esc(w.start)}" aria-label="Rostered finish">
+        return `${head(2, q)}
+          <input type="time" class="big-time" data-wiz="start" value="${esc(w.start)}" aria-label="${teaching ? 'Teaching start' : 'Rostered finish'}">
           <p class="center muted small" style="margin-top:10px">Tap the time to change it, then Next. It will be added to your choices.</p>
           ${foot('<button class="btn primary huge" data-act="wiz-next">Next</button>')}`;
       }
-      const times = [...new Set([...BASE_STARTS, ...(state.settings.customStarts || [])])].sort();
-      return `${head(2, 'Rostered finish time?')}
+      const times = teaching
+        ? [...new Set([...TEACH_STARTS, ...(state.settings.customTeachStarts || [])])].sort()
+        : [...new Set([...BASE_STARTS, ...(state.settings.customStarts || [])])].sort();
+      return `${head(2, q)}
         <div class="time-grid">
           ${times.map((t) => `<button class="choice" data-act="wiz-start" data-time="${t}"><b>${t12(t)}</b></button>`).join('')}
           <button class="choice manual wide" data-act="wiz-manual-start"><b>Manual</b><span>Enter a time</span></button>
         </div>`;
     }
     if (w.step === 3) {
+      const q = teaching ? 'What time was it meant to finish?' : 'When did you actually finish?';
       if (w.manualFinish) {
-        return `${head(3, 'When did you actually finish?')}
-          <input type="time" class="big-time" data-wiz="finish" value="${esc(w.finish)}" aria-label="Actual finish">
+        return `${head(3, q)}
+          <input type="time" class="big-time" data-wiz="finish" value="${esc(w.finish)}" aria-label="${teaching ? 'Teaching finish' : 'Actual finish'}">
           <p class="center muted small" style="margin-top:10px">Tap the time to change it, then Next.</p>
           ${foot('<button class="btn primary huge" data-act="wiz-finish-typed">Next</button>')}`;
       }
-      return `${head(3, 'When did you actually finish?')}
+      const opts = teaching
+        ? [[30, '30 min'], [60, '1 hour'], [90, '1½ hours'], [120, '2 hours']]
+        : [15, 30, 45, 60].map((min) => [min, `${min} mins late`]);
+      return `${head(3, q)}
         <div class="choices">
-          ${[15, 30, 45, 60].map((min) => `<button class="choice row-choice" data-act="wiz-finish" data-time="${addMins(w.start, min)}"><b>${min} mins late</b><span>${t12(addMins(w.start, min))}</span></button>`).join('')}
+          ${opts.map(([min, label]) => `<button class="choice row-choice" data-act="wiz-finish" data-time="${addMins(w.start, min)}"><b>${label}</b><span>${t12(addMins(w.start, min))}</span></button>`).join('')}
           <button class="choice row-choice manual" data-act="wiz-manual-finish"><b>Manual</b><span>Enter a time</span></button>
         </div>`;
     }
+    if (w.step === 'tname') {
+      const recentTeaching = [...new Set(state.entries.filter(isTeaching).sort(byWhen).reverse().map((e) => e.teaching).filter(Boolean))].slice(0, 4);
+      return `${head('tname', 'Which teaching?')}
+        <input class="big-input" data-wiz="teaching" value="${esc(w.teaching)}" maxlength="50" autocapitalize="words" autocomplete="off" placeholder="e.g. Grand Rounds, registrar teaching" aria-label="Which teaching">
+        ${recentTeaching.length ? `<div class="chips-row">${recentTeaching.map((x) => `<button class="chip" data-act="wiz-teach-pick" data-teaching="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
+        ${foot('<button class="btn primary huge" data-act="wiz-tname-next">Next</button>')}`;
+    }
     if (w.step === 4) {
       const picked = reasonsOf(w.reason);
-      return `${head(4, 'Reason for overtime?')}
-        <p class="muted small" style="margin:-8px 4px 10px">Tap all that apply.</p>
+      return `${head(4, teaching ? 'What were you doing clinically?' : 'Reason for overtime?')}
+        <p class="muted small" style="margin:-8px 4px 10px">Tap all that apply.${teaching ? ' The form lists teaching claims as reason 6 (Other).' : ''}</p>
         <div class="choices">${Object.entries(REASONS).map(([n, r]) => `<button class="choice reason-choice ${picked.includes(n) ? 'on' : ''}" data-act="wiz-reason" data-reason="${n}" aria-pressed="${picked.includes(n)}">
           <b class="num">${picked.includes(n) ? '✓' : n}</b><span><b>${esc(r.short)}</b></span></button>`).join('')}</div>
         ${picked.includes('6') ? `<input class="big-input" data-wiz="details" value="${esc(w.details)}" maxlength="60" placeholder="Please specify “Other” (goes on the form)" aria-label="Please specify">` : ''}
-        ${picked.length ? foot(`<button class="btn primary huge" data-act="wiz-log">Log this day${picked.length > 1 ? ` · reasons ${picked.join(', ')}` : ''}</button>`) : ''}`;
+        ${picked.length ? foot(`<button class="btn primary huge" data-act="wiz-log">${teaching ? 'Log this teaching time' : `Log this day${picked.length > 1 ? ` · reasons ${picked.join(', ')}` : ''}`}</button>`) : ''}`;
     }
     // step 5: logged
     const e = state.entries.find((x) => x.id === w.loggedId);
     const u = unsent(), t = sumOf(u);
     if (!e) { wiz = newWiz(); return logView(); }
     const m = minutesOf(e), p = payOf(m);
+    const held = isHeld(e);
     return `<div class="done">
         <div class="tick" aria-hidden="true">✓</div>
-        <h2 class="wiz-q" style="text-align:center">Day logged</h2>
-        <p class="center muted">${esc(fmtDay(e.date))} · ${t12(e.start)} to ${t12(e.finish)}</p>
+        <h2 class="wiz-q" style="text-align:center">${held ? 'Saved — check back in 4 weeks' : isTeaching(e) ? 'Teaching time logged' : 'Day logged'}</h2>
+        <p class="center muted">${esc(fmtDay(e.date))} · ${t12(e.start)} to ${t12(e.finish)}${isTeaching(e) && e.teaching ? ` · ${esc(e.teaching)}` : ''}</p>
         <div class="result" style="margin:16px 0">
           <div><div class="hrs">${fmtMins(m)}</div><div class="split">${fmtMins(p.first)} at 150%${p.rest ? ` + ${fmtMins(p.rest)} at 200%` : ''}</div></div>
           <div class="amt">${hourlyRate() ? money(p.amount) : '—'}<small>${hourlyRate() ? 'expected pay, before tax' : 'set your level in My details'}</small></div>
         </div>
-        ${u.length > 1 ? `<p class="center small muted" style="margin-bottom:12px">${u.length} days waiting to send · ${fmtMins(t.mins)}${hourlyRate() ? ` · ${money(t.amount)}` : ''}</p>` : ''}
-        <p class="center"><button class="link small" data-act="wiz-undo">Undo — remove this day</button></p>
-        ${foot(`<button class="btn primary huge" data-act="send-all">Create &amp; send claim form${u.length > 1 ? ` (${u.length} days)` : ''}</button>
-          <button class="btn soft" data-act="wiz-more">Enter more overtime</button>`)}
+        ${held ? `<p class="note" style="margin-bottom:12px">Cancelled teaching can only be claimed if it isn’t rescheduled. From <b>${esc(fmtDay(holdUntil(e)))}</b> the app will ask you to confirm, then it will be ready to send.</p>` : ''}
+        ${u.length > 1 || (held && u.length) ? `<p class="center small muted" style="margin-bottom:12px">${u.length} day${u.length === 1 ? '' : 's'} ready to send · ${fmtMins(t.mins)}${hourlyRate() ? ` · ${money(t.amount)}` : ''}</p>` : ''}
+        <p class="center"><button class="link small" data-act="wiz-undo">Undo — remove this ${isTeaching(e) ? 'entry' : 'day'}</button></p>
+        ${foot(held
+          ? `${u.length ? `<button class="btn primary huge" data-act="send-all">Create &amp; send claim form (${u.length} day${u.length === 1 ? '' : 's'})</button>` : ''}
+             <button class="btn ${u.length ? 'soft' : 'primary huge'}" data-act="wiz-more">Enter more overtime</button>
+             <button class="btn outline" data-act="wiz-home">Done</button>`
+          : `<button class="btn primary huge" data-act="send-all">Create &amp; send claim form${u.length > 1 ? ` (${u.length} days)` : ''}</button>
+             <button class="btn soft" data-act="wiz-more">Enter more overtime</button>`)}
       </div>`;
   }
 
@@ -336,31 +426,41 @@
   const foot = (html) => `<div class="wiz-foot">${html}</div>`;
 
   function soFar() {
-    const w = wiz, bits = [];
+    const w = wiz, bits = [], pos = STEP_POS[w.step] || 0;
+    const teaching = isTeaching(w);
+    if (teaching) bits.push(w.kind === 'cancelled' ? 'Teaching cancelled' : 'Missed teaching');
     if (w.date) bits.push(fmtDay(w.date));
-    if (w.step > 2 && w.start) bits.push(`rostered ${t12(w.start)}`);
-    if (w.step > 3 && w.finish) bits.push(`finished ${t12(w.finish)}`);
-    if (w.step > 4 && w.reason) bits.push(`reason ${reasonText(w.reason)}`);
+    if (pos > 2 && w.start) bits.push(teaching ? `from ${t12(w.start)}` : `rostered ${t12(w.start)}`);
+    if (pos > 3 && w.finish) bits.push(teaching ? `to ${t12(w.finish)}` : `finished ${t12(w.finish)}`);
+    if (w.step === 4 && teaching && w.teaching) bits.push(w.teaching);
     return bits.join(' · ');
   }
 
   const alreadyLogged = (date) => state.entries.some((e) => e.date === date);
   const scrollTop = () => { const v = $('#view'); if (v) v.scrollTop = 0; };
-  function wizGo(step) { wiz.step = step; render(); scrollTop(); }
+  // Steps are remembered so Back retraces whichever path was taken (late finish or teaching).
+  function wizGo(step) {
+    if (wiz.step !== step) wiz.hist.push(wiz.step);
+    wiz.step = step; render(); scrollTop();
+  }
   function wizFinish(time) {
     wiz.finish = time;
     const m = minutesOf(wiz);
     if (!m || m > 16 * 60) { toast('That finish time doesn’t look right — check it'); render(); return; }
     wiz.manualFinish = false;
-    wizGo(4);
+    wizGo(isTeaching(wiz) ? 'tname' : 4);
   }
+  function wizNotEligible(why) { wiz.whyNot = why; wizGo('not-eligible'); }
   function wizLog() {
     if (!reasonsOf(wiz.reason).length) { toast('Choose a reason'); return; }
     if (hasOther(wiz.reason) && !wiz.details.trim()) { toast('Please specify “Other”'); $('[data-wiz=details]')?.focus(); return; }
-    const entry = { id: uid(), date: wiz.date, start: wiz.start, finish: wiz.finish, reason: reasonsOf(wiz.reason).join(','),
+    const kind = KINDS[wiz.kind] ? wiz.kind : 'late';
+    const entry = { id: uid(), kind, date: wiz.date, start: wiz.start, finish: wiz.finish, reason: reasonsOf(wiz.reason).join(','),
       details: hasOther(wiz.reason) ? wiz.details.trim() : '', covid: 'No', sentAt: null };
+    if (kind !== 'late') entry.teaching = wiz.teaching.trim();
+    if (kind === 'cancelled') entry.confirmed = false;
     state.entries.push(entry);
-    state.settings.lastStart = entry.start;
+    if (kind === 'late') state.settings.lastStart = entry.start;
     save();
     wiz.loggedId = entry.id;
     wizGo(5);
@@ -371,9 +471,11 @@
     return `
       <label class="ot-field"><span>Date</span><input type="date" name="date" value="${esc(e.date)}" required></label>
       <div class="ot-times">
-        <label class="ot-field"><span>Rostered finish</span><input type="time" name="start" value="${esc(e.start)}" required></label>
-        <label class="ot-field"><span>Actual finish</span><input type="time" name="finish" value="${esc(e.finish)}" required></label>
+        <label class="ot-field"><span>${isTeaching(e) ? 'Teaching start' : 'Rostered finish'}</span><input type="time" name="start" value="${esc(e.start)}" required></label>
+        <label class="ot-field"><span>${isTeaching(e) ? 'Teaching finish' : 'Actual finish'}</span><input type="time" name="finish" value="${esc(e.finish)}" required></label>
       </div>
+      ${isTeaching(e) ? `<label class="ot-field"><span>${esc(KINDS[e.kind])} — which teaching?</span>
+        <input name="teaching" value="${esc(e.teaching)}" maxlength="50" autocapitalize="words" autocomplete="off"></label>` : ''}
       <div class="result" id="result"></div>
       <div class="ot-field"><span>Reasons (tap all that apply)</span>
         <div class="reason-chips">${Object.entries(REASONS).map(([n, r]) => `<button type="button" class="chip ${reasonsOf(e.reason).includes(n) ? 'on' : ''}" data-act="edit-reason" data-reason="${n}">${n}. ${esc(r.short)}</button>`).join('')}</div>
@@ -413,7 +515,7 @@
       return `<button class="row" data-act="edit" data-id="${esc(e.id)}">
         <span class="time">${esc(ddmm(e.date))}</span>
         <span class="body"><span class="line1">${esc(e.start)} – ${esc(e.finish)} · ${fmtMins(m)}</span>
-        <span class="line2">${reasonsOf(e.reason).length > 1 ? `Reasons ${reasonText(e.reason)}` : `Reason ${reasonText(e.reason)} · ${esc(REASONS[reasonsOf(e.reason)[0]]?.short || '')}`}${e.sentAt ? ` · sent ${esc(fmtDay(isoDate(e.sentAt)))}` : ''}</span></span>
+        <span class="line2">${isTeaching(e) ? esc(entrySummary(e)) : reasonsOf(e.reason).length > 1 ? `Reasons ${reasonText(e.reason)}` : `Reason ${reasonText(e.reason)} · ${esc(REASONS[reasonsOf(e.reason)[0]]?.short || '')}`}${isHeld(e) ? ` · claim from ${esc(fmtDay(holdUntil(e)))}` : ''}${e.sentAt ? ` · sent ${esc(fmtDay(isoDate(e.sentAt)))}` : ''}</span></span>
         ${hourlyRate() ? `<span class="small" style="font-weight:600">${money(p.amount)}</span>` : ''}
         <span class="chev" aria-hidden="true">›</span></button>`;
     };
@@ -427,6 +529,8 @@
         <div class="list">${u.map(row).join('')}</div>
         <button class="btn primary" data-act="send-all">Email all ${u.length} as one claim</button>`
         : '<div class="list"><div class="empty">Nothing waiting to be sent.</div></div>'}
+      ${dueBanners()}
+      ${waitingSection()}
       <h2 class="section-title">Last 14 days</h2>
       <div class="card">
         <p><b>${fmtMins(fort.mins)}</b> overtime over ${fort.count} day${fort.count === 1 ? '' : 's'}</p>
@@ -642,10 +746,12 @@
     if (minutesOf(d) > 16 * 60) return 'That is over 16 hours — check the times';
     if (!reasonsOf(d.reason).length) return 'Choose at least one reason';
     if (hasOther(d.reason) && !String(d.details || '').trim()) return 'Please specify the reason for “Other”';
+    if ('teaching' in d && !String(d.teaching || '').trim()) return 'Enter which teaching';
     return '';
   }
   const clean = (d) => ({ date: d.date, start: d.start, finish: d.finish, reason: reasonsOf(d.reason).join(','),
-    details: hasOther(d.reason) ? String(d.details || '').trim() : '' });
+    details: hasOther(d.reason) ? String(d.details || '').trim() : '',
+    ...('teaching' in d ? { teaching: String(d.teaching || '').trim() } : {}) });
 
   // ---------- the claim form ----------
   let templateBytes = null;
@@ -689,8 +795,9 @@
         const e = chunk[r - 1];
         if (e) {
           text(`DateRow${r}`, ddmm(e.date), 11);
-          pick(`Dropdown${r}`, reasonText(e.reason) || '1');
-          text(`Patient UR NumberRow${r}`, '', 8);
+          // Teaching claims always go in as reason 6 (Other), explained in the "Please specify" box.
+          pick(`Dropdown${r}`, isTeaching(e) ? '6' : (reasonText(e.reason) || '1'));
+          text(`Patient UR NumberRow${r}`, isTeaching(e) ? (e.kind === 'cancelled' ? 'Teaching cancelled' : 'Missed teaching') : '', 8);
           text(`Start timeRow${r}`, e.start, 11);
           text(`Finish timeRow${r}`, e.finish, 11);
           pick(`Dropdown${r + 6}`, e.covid === 'Yes' ? 'Yes' : 'No');
@@ -698,8 +805,16 @@
           unused.push(`Dropdown${r}`, `Dropdown${r + 6}`);
         }
       }
-      const other = chunk.filter((e) => hasOther(e.reason) && e.details).map((e) => `${ddmm(e.date)}: ${e.details}`).join('; ');
-      text('Other must be authorised as per the JMS unrostered overtime guideline Please specify', other, 9);
+      const clinical = (e) => reasonsOf(e.reason).map((n) => (n === '6' && e.details ? e.details : REASONS[n].short.toLowerCase())).join(', ');
+      const other = chunk.map((e) => {
+        if (e.kind === 'cancelled') return `${ddmm(e.date)}: ${e.teaching || 'Teaching'} – teaching cancelled; clinical work (${clinical(e)})`;
+        if (e.kind === 'missed') return `${ddmm(e.date)}: ${e.teaching || 'Teaching'} – missed due to clinical load (${clinical(e)})`;
+        return hasOther(e.reason) && e.details ? `${ddmm(e.date)}: ${e.details}` : '';
+      }).filter(Boolean);
+      // One entry per line; the box holds about three lines at 8pt, more when smaller.
+      const OTHER_FIELD = 'Other must be authorised as per the JMS unrostered overtime guideline Please specify';
+      form.getTextField(OTHER_FIELD).enableMultiline();
+      text(OTHER_FIELD, other.join('\n'), other.length <= 3 ? 8 : other.length <= 4 ? 6.5 : 5);
       text('Name', st.name, 11);
       text('Employee1', st.employeeId, 11);
       text('Department', unit || [...new Set(chunk.map(unitOf).filter(Boolean))].join(', '), 11);
@@ -867,7 +982,41 @@
       if (wiz.date > isoDate(new Date())) { toast('That date is in the future'); return; }
       wiz.manualDate = false; wizGo(2);
     },
-    'wiz-begin'() { wiz = newWiz(); wizGo(1); },
+    'wiz-begin'() { wiz = newWiz(); wizGo('type'); },
+    'wiz-kind'(el) {
+      wiz.kind = el.dataset.kind;
+      // Teaching times are separate from rostered finishes, so don't carry the last rostered finish over.
+      wiz.start = wiz.kind === 'late' ? (state.settings.lastStart || '17:00') : '12:30';
+      wizGo(wiz.kind === 'cancelled' ? 'q-cancelled' : 1);
+    },
+    'wiz-answer'(el) {
+      const yes = el.dataset.a === 'yes';
+      if (el.dataset.q === 'cancelled') { wizGo(yes ? 'q-resched' : 'q-clinical'); return; }
+      if (el.dataset.q === 'clinical') {
+        if (yes) { wiz.kind = 'missed'; wizGo(1); }
+        else wizNotEligible('Teaching that went ahead can only be claimed if clinical load stopped you from attending.');
+        return;
+      }
+      if (el.dataset.q === 'resched') {
+        if (yes) wizNotEligible('Teaching that was rescheduled to this pay cycle or the next can’t be claimed.');
+        else wizGo(1);
+      }
+    },
+    'wiz-teach-pick'(el) { wiz.teaching = el.dataset.teaching; render(); },
+    'wiz-tname-next'() {
+      if (!(wiz.teaching || '').trim()) { toast('Enter which teaching'); $('[data-wiz=teaching]')?.focus(); return; }
+      wizGo(4);
+    },
+    'wiz-home'() { wiz = null; render(); scrollTop(); },
+    'held-ok'(el) {
+      const e = state.entries.find((x) => x.id === el.dataset.id);
+      if (e) { e.confirmed = true; save(); render(); toast('Ready to claim'); }
+    },
+    'held-no'(el) {
+      if (!confirm('Remove this teaching claim? Rescheduled teaching can’t be claimed.')) return;
+      state.entries = state.entries.filter((x) => x.id !== el.dataset.id);
+      save(); render(); toast('Removed');
+    },
     'wiz-start'(el) { wiz.start = el.dataset.time; wiz.manualStart = false; wiz.finish = ''; wizGo(3); },
     'wiz-manual-start'() { wiz.manualStart = true; render(); },
     'wiz-manual-finish'() {
@@ -877,10 +1026,11 @@
     },
     'wiz-next'() {
       if (wiz.step !== 2) return;
-      if (!/^\d\d:\d\d$/.test(wiz.start || '')) { toast('Enter your rostered finish'); return; }
-      // A typed rostered finish becomes one of the choices next time.
-      if (!BASE_STARTS.includes(wiz.start)) {
-        state.settings.customStarts = [...new Set([...(state.settings.customStarts || []), wiz.start])].slice(-6);
+      if (!/^\d\d:\d\d$/.test(wiz.start || '')) { toast(isTeaching(wiz) ? 'Enter the teaching start time' : 'Enter your rostered finish'); return; }
+      // A typed time becomes one of the choices next time.
+      const [base, key] = isTeaching(wiz) ? [TEACH_STARTS, 'customTeachStarts'] : [BASE_STARTS, 'customStarts'];
+      if (!base.includes(wiz.start)) {
+        state.settings[key] = [...new Set([...(state.settings[key] || []), wiz.start])].slice(-6);
         save();
       }
       wiz.manualStart = false; wiz.finish = '';
@@ -911,9 +1061,13 @@
       if (wiz.step === 1 && wiz.manualDate) { wiz.manualDate = false; render(); return; }
       if (wiz.step === 2 && wiz.manualStart) { wiz.manualStart = false; render(); return; }
       if (wiz.step === 3 && wiz.manualFinish) { wiz.manualFinish = false; render(); return; }
-      wizGo(Math.max(0, wiz.step - 1));
+      const prev = wiz.hist.length ? wiz.hist.pop() : 0;
+      // Going back past a yes/no question resets a changed kind (e.g. cancelled → missed).
+      if (prev === 'q-clinical' || prev === 'q-resched' || prev === 'q-cancelled') wiz.kind = 'cancelled';
+      if (prev === 'type') wiz.kind = '';
+      wiz.step = prev; render(); scrollTop();
     },
-    'wiz-more'() { wiz = newWiz(); wizGo(1); },
+    'wiz-more'() { wiz = newWiz(); wizGo('type'); },
     'pick-unit'(el) { const i = $('#sheet-form [name=unit]'); if (i) i.value = el.dataset.unit; },
     'wiz-undo'() {
       state.entries = state.entries.filter((x) => x.id !== wiz.loggedId);
