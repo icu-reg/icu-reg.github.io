@@ -886,41 +886,60 @@
   async function openSend(entries, unit = '') {
     if (!entries.length) { toast('Nothing to send'); return; }
     const meta = claimMeta(entries);
-    openSheet('Claim form', `
-      <p><b>${entries.length} day${entries.length === 1 ? '' : 's'}</b> · ${fmtMins(meta.total.mins)}${hourlyRate() ? ` · ${money(meta.total.amount)}` : ''}</p>
-      <h3 class="send-h">Email it</h3>
-      <ol class="send-steps">
-        <li><span class="n">1</span><div><b>Copy the address</b><small>${esc(recipient())}</small></div>
-          <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button></li>
-        <li><span class="n">2</span><div><b>Open email</b><small>Choose <b>Outlook</b>. The form is attached.</small></div>
-          <button type="button" class="btn primary" data-act="share-claim" id="share-btn" disabled>Wait…</button></li>
-        <li><span class="n">3</span><div><b>Paste the address</b><small>Tap “To” and paste.</small></div></li>
-        <li><span class="n">4</span><div><b>Send</b><small>Tap send in Outlook.</small></div></li>
-      </ol>
-      <h3 class="send-h">No email on this phone?</h3>
-      <button type="button" class="btn outline" data-act="save-pdf" id="save-pdf-btn" disabled>Save as PDF</button>
-      <p class="muted small center" style="margin-top:6px">On iPhone, choose “Save to Files”, then send it from a computer.</p>`, null);
-    pendingSend = { entries, meta, file: null };
+    pendingSend = { entries, meta, file: null, view: 'choose', failed: false };
+    openSheet('Claim form', '', null);
+    renderSend();
     try {
       const bytes = await buildPdf(entries, unit);
       if (!pendingSend || pendingSend.meta !== meta) return;
       pendingSend.file = new File([bytes], meta.filename, { type: 'application/pdf' });
-      const btn = $('#share-btn');
-      if (btn) { btn.disabled = false; btn.textContent = 'Open'; }
-      const pv = $('#save-pdf-btn'); if (pv) pv.disabled = false;
     } catch (e) {
       console.error(e);
-      const btn = $('#share-btn');
-      if (btn) btn.textContent = 'Retry';
+      if (pendingSend) pendingSend.failed = true;
       toast('Could not build the form — check your signal and try again');
     }
+    renderSend();
   }
 
-  function askIfSent() {
+  // The claim form sheet: first a choice (email now / save for later), then the email steps.
+  function renderSend() {
+    const p = pendingSend, body = $('#sheet-body');
+    if (!p || !body) return;
+    const ready = !!p.file;
+    const wait = ready ? '' : 'disabled';
+    const summary = `<p><b>${p.entries.length} day${p.entries.length === 1 ? '' : 's'}</b> · ${fmtMins(p.meta.total.mins)}${hourlyRate() ? ` · ${money(p.meta.total.amount)}` : ''}</p>`;
+    if (p.view === 'email') {
+      body.innerHTML = `${summary}
+        <ol class="send-steps">
+          <li class="addr-step"><span class="n">1</span><div><b>Copy the email address</b></div>
+            <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button>
+            <span class="addr">${esc(recipient())}</span></li>
+          <li><span class="n">2</span><div><b>Open Outlook</b></div>
+            <button type="button" class="btn primary" data-act="share-claim" id="share-btn" ${wait}>${ready ? 'Open' : 'Wait…'}</button></li>
+          <li><span class="n">3</span><div><b>Paste the address into “To”</b></div></li>
+          <li><span class="n">4</span><div><b>Send</b></div></li>
+        </ol>
+        <button type="button" class="link" data-act="send-view" data-view="choose">‹ Back</button>`;
+      return;
+    }
+    body.innerHTML = `${summary}
+      <div class="choices" style="margin-top:14px">
+        <button type="button" class="choice home-choice" data-act="send-view" data-view="email" ${wait}><b>Email direct to MWU</b></button>
+        <button type="button" class="choice home-choice save-later" data-act="save-pdf" id="save-pdf-btn" ${wait}><b>Save form to send later</b></button>
+      </div>
+      ${ready ? '' : `<p class="muted small center" style="margin-top:12px">${p.failed ? 'Could not build the form. Check your signal, then close and try again.' : 'Preparing your form…'}</p>`}`;
+  }
+
+  function askIfSent(saved = false) {
     if (!pendingSend) return;
-    openSheet('Did it send?', `<p style="margin-bottom:16px">Mark ${pendingSend.entries.length === 1 ? 'this day' : `these ${pendingSend.entries.length} days`} as sent so they move out of “Not sent yet”?</p>
-      <button type="button" class="btn primary huge" data-act="mark-sent">Yes, mark as sent</button>
-      <button type="button" class="btn outline" data-act="sheet-cancel">Not yet</button>`, null);
+    const n = pendingSend.entries.length === 1 ? 'this day' : `these ${pendingSend.entries.length} days`;
+    openSheet(saved ? 'Form saved' : 'Did it send?', saved
+      ? `<p style="margin-bottom:16px">Mark ${n} as claimed, so ${pendingSend.entries.length === 1 ? 'it doesn’t' : 'they don’t'} go on your next form too?</p>
+        <button type="button" class="btn primary huge" data-act="mark-sent">Yes, mark as claimed</button>
+        <button type="button" class="btn outline" data-act="sheet-cancel">No, keep ${pendingSend.entries.length === 1 ? 'it' : 'them'} for next time</button>`
+      : `<p style="margin-bottom:16px">Mark ${n} as sent so ${pendingSend.entries.length === 1 ? 'it moves' : 'they move'} out of “Not sent yet”?</p>
+        <button type="button" class="btn primary huge" data-act="mark-sent">Yes, mark as sent</button>
+        <button type="button" class="btn outline" data-act="sheet-cancel">Not yet</button>`, null);
   }
 
   function copyText(text) {
@@ -1085,14 +1104,15 @@
       if (!p || !p.file) return;
       if (navigator.canShare && navigator.canShare({ files: [p.file] })) {
         navigator.share({ files: [p.file], title: p.meta.filename })
-          .then(() => askIfSent())
-          .catch((e) => { if (e && e.name !== 'AbortError') { download(p.file, p.meta.filename); askIfSent(); } });
+          .then(() => askIfSent(true))
+          .catch((e) => { if (e && e.name !== 'AbortError') { download(p.file, p.meta.filename); askIfSent(true); } });
       } else {
         download(p.file, p.meta.filename);
         toast('PDF saved');
-        setTimeout(askIfSent, 800);
+        setTimeout(() => askIfSent(true), 800);
       }
     },
+    'send-view'(el) { if (pendingSend) { pendingSend.view = el.dataset.view; renderSend(); } },
     'copy-to'() {
       const ok = copyText(recipient());
       const b = $('#copy-btn'); if (ok && b) { b.textContent = 'Copied ✓'; b.classList.add('copied'); }
