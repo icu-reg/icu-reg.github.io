@@ -199,3 +199,6 @@ body.has-foot main#view { padding-bottom: 160px; }
 .install-steps small { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
 .install-steps .inline-ico { width: 22px; height: 22px; vertical-align: -5px; color: var(--accent); }
 .install-guide .link { display: block; margin: 8px auto 0; }
+.welcome-q { font-size: 20px; font-weight: 800; margin: 4px 0 12px; }
+.more-soon { margin: 14px 4px 0; color: var(--muted); font-size: 15px; }
+.more-soon a { color: var(--accent); font-weight: 700; }

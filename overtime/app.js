@@ -191,7 +191,7 @@
     if (welcoming) {
       $('#title').textContent = 'Set up';
       view.innerHTML = welcomeView();
-      if (welcomeStep === 2) mountPad($('#sigpad'));
+      if (welcomeStep === 3) mountPad($('#sigpad'));
       return;
     }
     if (route.tab === 'log') { $('#title').textContent = 'Log overtime'; view.innerHTML = logView(); }
@@ -464,10 +464,16 @@
   }
 
   // ---------- first-run setup ----------
+  // Workplaces the app has a claim form for. More hospitals can be added here as their forms arrive.
+  const WORKPLACES = [['alfred', 'Bayside Health - Alfred']];
+  const SUGGEST_EMAIL = 'zakarydoherty@gmail.com';
+  const suggestLink = () => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent('Overtime Claims app – hospital suggestion')}`
+    + `&body=${encodeURIComponent("Hi,\n\nI'd like the Overtime Claims app to work at:\n\nHospital / health service:\n\n(If you can, attach a blank copy of that hospital's overtime claim form.)\n\nThanks")}`;
+
   let welcomeStep = 0;
   function welcomeView() {
     const st = state.settings;
-    const dots = `<div class="dots" aria-hidden="true">${[0, 1, 2].map((i) => `<i class="${i === welcomeStep ? 'on' : ''}"></i>`).join('')}</div>`;
+    const dots = `<div class="dots" aria-hidden="true">${[0, 1, 2, 3].map((i) => `<i class="${i === welcomeStep ? 'on' : ''}"></i>`).join('')}</div>`;
     const back = welcomeStep ? '<button class="link" data-act="welcome-back">‹ Back</button>' : '';
     if (welcomeStep === 0) {
       return `<div class="welcome">
@@ -475,12 +481,23 @@
         <h2>Overtime Claims</h2>
         <p class="muted">This app aims to make the claiming of overtime as quick and easy as possible.</p>
         ${dots}
-        <label class="field"><span>Your full name</span>
-          <input data-setting="name" value="${esc(st.name)}" autocomplete="name" autocapitalize="words"></label>
-        <button class="btn primary huge" data-act="welcome-next">Continue</button>
+        <h3 class="welcome-q">Where do you work?</h3>
+        <div class="choices">${WORKPLACES.map(([id, name]) => `<button class="choice" data-act="pick-workplace" data-workplace="${id}"><b>${esc(name)}</b>${st.workplace === id ? '<span>✓</span>' : ''}</button>`).join('')}</div>
+        <p class="more-soon"><b>More to come.</b> <a href="${suggestLink()}">Suggest your hospital</a></p>
       </div>`;
     }
     if (welcomeStep === 1) {
+      return `<div class="welcome">
+        <h2>Your name</h2>
+        <p class="muted">This goes on your overtime claim form.</p>
+        ${dots}
+        <label class="field"><span>Your full name</span>
+          <input data-setting="name" value="${esc(st.name)}" autocomplete="name" autocapitalize="words"></label>
+        <button class="btn primary huge" data-act="welcome-next">Continue</button>
+        ${back}
+      </div>`;
+    }
+    if (welcomeStep === 2) {
       return `<div class="welcome">
         <h2>Your level</h2>
         <p class="muted">This can be found on your payslip in the top left corner.</p>
@@ -492,7 +509,7 @@
         ${back}
       </div>`;
     }
-    if (welcomeStep === 2) {
+    if (welcomeStep === 3) {
       return `<div class="welcome">
         <h2>Your signature</h2>
         <p class="muted">Draw your signature with your finger. This will be automatically added to your overtime form.</p>
@@ -929,16 +946,17 @@
     'clear-pad'() { if (sigPad) sigPad.clear(); },
     'remove-signature'() { if (confirm('Remove your saved signature?')) { delete state.settings.signature; save(); render(); } },
     'welcome-next'() {
-      if (welcomeStep === 0 && !(state.settings.name || '').trim()) { toast('Please enter your name'); $('[data-setting=name]')?.focus(); return; }
+      if (welcomeStep === 1 && !(state.settings.name || '').trim()) { toast('Please enter your name'); $('[data-setting=name]')?.focus(); return; }
       welcomeStep += 1; render(); scrollTop();
     },
     'welcome-back'() { welcomeStep = Math.max(0, welcomeStep - 1); render(); scrollTop(); },
-    'pick-level'(el) { state.settings.level = el.dataset.level; save(); welcomeStep = 2; render(); scrollTop(); },
+    'pick-level'(el) { state.settings.level = el.dataset.level; save(); welcomeStep = 3; render(); scrollTop(); },
+    'pick-workplace'(el) { state.settings.workplace = el.dataset.workplace; save(); welcomeStep = 1; render(); scrollTop(); },
     'welcome-finish'() {
       if (!sigPad || !sigPad.drawn) { toast('Sign in the box, or tap Skip'); return; }
-      state.settings.signature = sigPad.export(); sigPad = null; save(); welcomeStep = 3; render(); scrollTop();
+      state.settings.signature = sigPad.export(); sigPad = null; save(); welcomeStep = 4; render(); scrollTop();
     },
-    'welcome-skip-sign'() { sigPad = null; welcomeStep = 3; render(); scrollTop(); },
+    'welcome-skip-sign'() { sigPad = null; welcomeStep = 4; render(); scrollTop(); },
     'welcome-done'() { finishWelcome(); },
     backup() {
       const blob = new Blob([JSON.stringify({ app: 'overtime-claims', exported: new Date().toISOString(), ...state }, null, 2)], { type: 'application/json' });
