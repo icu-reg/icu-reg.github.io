@@ -152,10 +152,11 @@
   const byWhen = (a, b) => (a.date + a.start).localeCompare(b.date + b.start);
   // Kinds of claim. Teaching claims always go on the form as reason 6 (Other).
   //  late       – stayed past rostered finish (overtime)
+  //  early      – started before rostered start (overtime; start = actual start, finish = rostered start)
   //  cancelled  – clinical work done during cancelled teaching (overtime, claim now)
   //  missed     – clinical load kept them from teaching (overtime, claim now)
   //  unprovided – teaching not provided and not rescheduled (ordinary rate, after 4 weeks)
-  const KINDS = { late: 'Late finish', cancelled: 'Clinical work in cancelled teaching', missed: 'Missed teaching (clinical load)', unprovided: 'Teaching not provided' };
+  const KINDS = { late: 'Late finish', early: 'Early start', cancelled: 'Clinical work in cancelled teaching', missed: 'Missed teaching (clinical load)', unprovided: 'Teaching not provided' };
   const isTeaching = (e) => e.kind === 'cancelled' || e.kind === 'missed' || e.kind === 'unprovided';
   // Teaching not provided may still be rescheduled, so it is held for 4 weeks from the teaching date
   // and only becomes claimable once the person confirms it was not rescheduled.
@@ -168,7 +169,7 @@
   // One line describing an entry in lists.
   const entrySummary = (e) => (isTeaching(e)
     ? `${KINDS[e.kind]}${e.kind === 'unprovided' ? ' (100%)' : ''}${e.teaching ? `: ${e.teaching}` : ''}`
-    : `reason ${reasonText(e.reason)}`);
+    : `${e.kind === 'early' ? 'Early start · ' : ''}reason ${reasonText(e.reason)}`);
 
   let toastTimer;
   function toast(msg) {
@@ -288,6 +289,8 @@
 
   // ---------- step-by-step log ----------
   const BASE_STARTS = ['08:30', '12:00', '13:00', '17:00', '17:30', '18:00', '21:30'];
+  // Rostered start times offered for an early start.
+  const EARLY_STARTS = ['07:00', '07:30', '08:00', '08:30', '09:00', '13:00', '21:30'];
   const addMins = (t, min) => {
     const [h, m] = t.split(':').map(Number);
     const x = ((h * 60 + m + min) % 1440 + 1440) % 1440;
@@ -339,6 +342,7 @@
     if (!wiz) wiz = newWiz();
     const w = wiz;
     const teaching = isTeaching(w);
+    const early = w.kind === 'early';
     const total = teaching ? 5 : 4;
     const head = (step, q) => {
       const n = teaching && step === 4 ? 5 : STEP_POS[step];
@@ -373,8 +377,9 @@
       return `${plainHead('What kind of overtime?')}
         <div class="choices">
           <button class="choice kind-choice" data-act="wiz-kind" data-kind="late"><b>Late finish</b><span>You stayed past your rostered finish</span></button>
-          <button class="choice kind-choice" data-act="wiz-kind" data-kind="cancelled"><b>Teaching time cancelled</b><span>Your protected teaching didn’t go ahead</span></button>
-          <button class="choice kind-choice" data-act="wiz-kind" data-kind="missed"><b>Couldn’t attend teaching</b><span>Clinical load kept you from teaching time</span></button>
+          <button class="choice kind-choice" data-act="wiz-kind" data-kind="early"><b>Early start</b><span>You started before your rostered start</span></button>
+          ${isRegistrar() ? `<button class="choice kind-choice" data-act="wiz-kind" data-kind="cancelled"><b>Teaching time cancelled</b><span>Your protected teaching didn’t go ahead</span></button>
+          <button class="choice kind-choice" data-act="wiz-kind" data-kind="missed"><b>Couldn’t attend teaching</b><span>Clinical load kept you from teaching time</span></button>` : ''}
         </div>`;
     }
     if (w.step === 'q-clinwork') {
@@ -408,6 +413,37 @@
         <div class="choices">
           ${[['Today', 0], ['Yesterday', -1], ['Day before', -2]].map(([label, off]) => `<button class="choice" data-act="wiz-date" data-date="${day(off)}"><b>${label}</b><span>${esc(fmtDay(day(off)))}</span></button>`).join('')}
           <button class="choice manual" data-act="wiz-manual-date"><b>Pick a date</b><span>Opens the calendar</span></button>
+        </div>`;
+    }
+    // Early start: step 2 is the rostered start (stored as the overtime's finish), step 3 the
+    // actual start (stored as its start).
+    if (w.step === 2 && early) {
+      const q = 'Rostered start time?';
+      if (w.manualStart) {
+        return `${head(2, q)}
+          <input type="time" class="big-time" data-wiz="finish" value="${esc(w.finish)}" aria-label="Rostered start">
+          <p class="center muted small" style="margin-top:10px">Tap the time to change it, then Next. It will be added to your choices.</p>
+          ${foot('<button class="btn primary huge" data-act="wiz-next">Next</button>')}`;
+      }
+      const times = [...new Set([...EARLY_STARTS, ...(state.settings.customEarly || [])])].sort();
+      return `${head(2, q)}
+        <div class="time-grid">
+          ${times.map((t) => `<button class="choice" data-act="wiz-start" data-time="${t}"><b>${t12(t)}</b></button>`).join('')}
+          <button class="choice manual wide" data-act="wiz-manual-start"><b>Manual</b><span>Enter a time</span></button>
+        </div>`;
+    }
+    if (w.step === 3 && early) {
+      const q = 'When did you actually start?';
+      if (w.manualFinish) {
+        return `${head(3, q)}
+          <input type="time" class="big-time" data-wiz="start" value="${esc(w.start)}" aria-label="Actual start">
+          <p class="center muted small" style="margin-top:10px">Tap the time to change it, then Next.</p>
+          ${foot('<button class="btn primary huge" data-act="wiz-finish-typed">Next</button>')}`;
+      }
+      return `${head(3, q)}
+        <div class="choices">
+          ${[15, 30, 45, 60].map((min) => `<button class="choice row-choice" data-act="wiz-finish" data-time="${addMins(w.finish, -min)}"><b>${min} mins early</b><span>${t12(addMins(w.finish, -min))}</span></button>`).join('')}
+          <button class="choice row-choice manual" data-act="wiz-manual-finish"><b>Manual</b><span>Enter a time</span></button>
         </div>`;
     }
     if (w.step === 2) {
@@ -525,6 +561,12 @@
       bits.push(`working ${w.segments.map(([s, f]) => `${t12(s)}–${t12(f)}`).join(', ')}`);
     }
     if (w.date) bits.push(fmtDay(w.date));
+    if (w.kind === 'early') {
+      bits.unshift('Early start');
+      if (pos > 2 && w.finish) bits.push(`rostered ${t12(w.finish)}`);
+      if (pos > 3 && w.start) bits.push(`started ${t12(w.start)}`);
+      return bits.join(' · ');
+    }
     if (pos > 2 && w.start) bits.push(teaching ? `from ${t12(w.start)}` : `rostered ${t12(w.start)}`);
     if (pos > 3 && w.finish) bits.push(teaching ? `to ${t12(w.finish)}` : `finished ${t12(w.finish)}`);
     if (w.step === 4 && teaching && w.teaching) bits.push(w.teaching);
@@ -539,22 +581,21 @@
     wiz.step = step; render(); scrollTop();
   }
   function wizFinish(time) {
-    wiz.finish = time;
+    const early = wiz.kind === 'early';
+    if (early) wiz.start = time; else wiz.finish = time;
     const m = minutesOf(wiz);
-    if (!m || m > 16 * 60) { toast('That finish time doesn’t look right — check it'); render(); return; }
+    if (!m || m > 16 * 60) { toast(`That ${early ? 'start' : 'finish'} time doesn’t look right — check it`); render(); return; }
     wiz.manualFinish = false;
     // New teaching times: any working periods entered earlier no longer apply.
     if (isTeaching(wiz)) { wiz.segments = null; wiz.partial = false; }
     wizGo(isTeaching(wiz) ? 'tname' : 4);
   }
   function wizNotEligible(why) { wiz.whyNot = why; wizGo('not-eligible'); }
-  // Teaching-time claims are for registrars; everyone else goes straight to a late finish.
+  // Everyone chooses late finish or early start; teaching-time claims are offered to registrars only.
   const isRegistrar = () => String(state.settings.level || '').startsWith('reg');
   function startLog() {
     wiz = newWiz();
-    if (isRegistrar()) { wizGo('type'); return; }
-    wiz.kind = 'late';
-    wizGo(1);
+    wizGo('type');
   }
   // After "Which teaching?": missed teaching asks whether any of it was attended; the clinical
   // reason is asked only when there is clinical work to claim.
@@ -579,7 +620,7 @@
   }
   function wizLog() {
     const kind = KINDS[wiz.kind] && wiz.kind !== 'unprovided' ? wiz.kind : 'late';
-    const teaching = kind !== 'late';
+    const teaching = isTeaching({ kind });
     const overtime = !teaching || wiz.clinicalWork;
     if (overtime) {
       if (!reasonsOf(wiz.reason).length) { toast('Choose a reason'); return; }
@@ -603,6 +644,7 @@
     if (!made.length) { wizNotEligible('Teaching that was rescheduled, with no clinical work in its place, can’t be claimed.'); return; }
     state.entries.push(...made);
     if (kind === 'late') state.settings.lastStart = wiz.start;
+    if (kind === 'early') state.settings.lastEarly = wiz.finish;
     save();
     wiz.loggedIds = made.map((x) => x.id);
     wiz.loggedId = made[0].id;
@@ -614,8 +656,8 @@
     return `
       <label class="ot-field"><span>Date</span><input type="date" name="date" value="${esc(e.date)}" required></label>
       <div class="ot-times">
-        <label class="ot-field"><span>${isTeaching(e) ? 'Teaching start' : 'Rostered finish'}</span><input type="time" name="start" value="${esc(e.start)}" required></label>
-        <label class="ot-field"><span>${isTeaching(e) ? 'Teaching finish' : 'Actual finish'}</span><input type="time" name="finish" value="${esc(e.finish)}" required></label>
+        <label class="ot-field"><span>${isTeaching(e) ? 'Teaching start' : e.kind === 'early' ? 'Actual start' : 'Rostered finish'}</span><input type="time" name="start" value="${esc(e.start)}" required></label>
+        <label class="ot-field"><span>${isTeaching(e) ? 'Teaching finish' : e.kind === 'early' ? 'Rostered start' : 'Actual finish'}</span><input type="time" name="finish" value="${esc(e.finish)}" required></label>
       </div>
       ${isTeaching(e) ? `<label class="ot-field"><span>${esc(KINDS[e.kind])} — which teaching?</span>
         <input name="teaching" value="${esc(e.teaching)}" maxlength="50" autocapitalize="words" autocomplete="off"></label>` : ''}
@@ -638,7 +680,7 @@
     const r = form.querySelector('#result');
     if (!m || m > 16 * 60) {
       r.className = 'result none';
-      r.innerHTML = `<div><div class="hrs">—</div><div class="split">${m ? 'Over 16 hours — check the times' : 'Enter your rostered finish and when you left'}</div></div>`;
+      r.innerHTML = `<div><div class="hrs">—</div><div class="split">${m ? 'Over 16 hours — check the times' : 'Enter both times'}</div></div>`;
     } else {
       const p = payFor({ ...d, ph: d.ph === 'on' }), rate = hourlyRate();
       const split = p.label;
@@ -1018,7 +1060,7 @@
           text(`DateRow${r}`, ddmm(e.date), 11);
           // Teaching claims always go in as reason 6 (Other), explained in the "Please specify" box.
           pick(`Dropdown${r}`, isTeaching(e) ? '6' : (reasonText(e.reason) || '1'));
-          text(`Patient UR NumberRow${r}`, ({ cancelled: 'Teaching cancelled', missed: 'Missed teaching', unprovided: 'Teaching not provided' })[e.kind] || '', 8);
+          text(`Patient UR NumberRow${r}`, ({ early: 'Early start', cancelled: 'Teaching cancelled', missed: 'Missed teaching', unprovided: 'Teaching not provided' })[e.kind] || '', 8);
           text(`Start timeRow${r}`, e.start, 11);
           text(`Finish timeRow${r}`, e.finish, 11);
           pick(`Dropdown${r + 6}`, e.covid === 'Yes' ? 'Yes' : 'No');
@@ -1240,6 +1282,7 @@
       wiz.kind = el.dataset.kind;
       // Teaching times are separate from rostered finishes, so don't carry the last rostered finish over.
       wiz.start = wiz.kind === 'late' ? (state.settings.lastStart || '17:00') : '';
+      wiz.finish = wiz.kind === 'early' ? (state.settings.lastEarly || '08:00') : '';
       // Missed teaching is always clinical work (overtime); cancelled teaching asks.
       wiz.clinicalWork = wiz.kind === 'missed';
       wiz.rescheduled = null;
@@ -1293,10 +1336,14 @@
       state.entries = state.entries.filter((x) => x.id !== el.dataset.id);
       save(); render(); toast('Removed');
     },
-    'wiz-start'(el) { wiz.start = el.dataset.time; wiz.manualStart = false; wiz.finish = ''; wizGo(3); },
+    'wiz-start'(el) {
+      if (wiz.kind === 'early') { wiz.finish = el.dataset.time; wiz.start = ''; } else { wiz.start = el.dataset.time; wiz.finish = ''; }
+      wiz.manualStart = false; wizGo(3);
+    },
     'wiz-manual-start'() { wiz.manualStart = true; render(); },
     'wiz-manual-finish'() {
       wiz.manualFinish = true;
+      if (wiz.kind === 'early') { if (!wiz.start) wiz.start = addMins(wiz.finish, -30); render(); return; }
       if (!wiz.finish) {
         wiz.finish = !isTeaching(wiz) && wiz.date === isoDate(new Date()) && hhmm(new Date()) > wiz.start ? hhmm(new Date()) : addMins(wiz.start, 60);
       }
@@ -1304,6 +1351,16 @@
     },
     'wiz-next'() {
       if (wiz.step !== 2) return;
+      if (wiz.kind === 'early') {
+        if (!/^\d\d:\d\d$/.test(wiz.finish || '')) { toast('Enter your rostered start'); return; }
+        if (!EARLY_STARTS.includes(wiz.finish)) {
+          state.settings.customEarly = [...new Set([...(state.settings.customEarly || []), wiz.finish])].slice(-6);
+          save();
+        }
+        wiz.manualStart = false; wiz.start = '';
+        wizGo(3);
+        return;
+      }
       if (!/^\d\d:\d\d$/.test(wiz.start || '')) { toast(isTeaching(wiz) ? 'Enter the teaching start time' : 'Enter your rostered finish'); return; }
       // A typed time becomes one of the choices next time.
       if (!isTeaching(wiz) && !BASE_STARTS.includes(wiz.start)) {
@@ -1314,7 +1371,10 @@
       wizGo(3);
     },
     'wiz-finish'(el) { wizFinish(el.dataset.time); },
-    'wiz-finish-typed'() { if (!wiz.finish) { toast('Enter when you finished'); return; } wizFinish(wiz.finish); },
+    'wiz-finish-typed'() {
+      if (wiz.kind === 'early') { if (!wiz.start) { toast('Enter when you started'); return; } wizFinish(wiz.start); return; }
+      if (!wiz.finish) { toast('Enter when you finished'); return; } wizFinish(wiz.finish);
+    },
     // Reasons stack: each tap turns one on or off, then "Log this day" saves.
     'wiz-reason'(el) {
       const set = new Set(reasonsOf(wiz.reason));
