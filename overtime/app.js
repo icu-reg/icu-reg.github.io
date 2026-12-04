@@ -357,6 +357,7 @@
       return `${installCard()}
         <h2 class="wiz-q" style="margin-top:8px">Overtime Claims</h2>
         ${deadlineNote(u)}
+        ${unpaidNote()}
         ${dueBanners()}
         <div class="choices">
           <button class="choice home-choice" data-act="wiz-begin"><b>Log overtime</b><span>${isRegistrar() ? 'Late finish or teaching time' : 'Add a day of overtime'}</span></button>
@@ -684,13 +685,15 @@
       ${waitingSection()}
       ${periodCard('This pay period', now)}
       ${periodCard('Last pay period', prev)}
-      ${forms.length ? `<h2 class="section-title">Sent forms <span class="muted">· tap to view or save</span></h2>
+      ${forms.length ? `<h2 class="section-title">Sent forms <span class="muted">· tap to view, save or mark paid</span></h2>
+        ${unpaidNote().replace('data-act="go-claims"', 'data-act="noop"').replace(' ›', '')}
         <div class="list">${forms.map((f, i) => {
           const s = sumOf(f.entries);
           const first = f.entries[0].date, last = f.entries[f.entries.length - 1].date;
           return `<button class="row" data-act="sent-form" data-i="${i}">
             <span class="body"><span class="line1">${first === last ? esc(fmtDay(first)) : `${esc(shortDate(first))} – ${esc(shortDate(last))}`}</span>
-            <span class="line2">${f.entries.length} day${f.entries.length === 1 ? '' : 's'} · ${fmtMins(s.mins)} · sent ${esc(fmtDay(isoDate(f.sentAt)))}</span></span>
+            <span class="line2">${f.entries.length} day${f.entries.length === 1 ? '' : 's'} · ${fmtMins(s.mins)} · sent ${esc(fmtDay(isoDate(f.sentAt)))}</span>
+            <span class="pay-tag ${f.paidAt ? 'paid' : unpaidTooLong(f) ? 'overdue' : ''}">${f.paidAt ? '✓ Paid' : unpaidTooLong(f) ? 'Not paid yet?' : 'Awaiting payment'}</span></span>
             ${hourlyRate() ? `<span class="small" style="font-weight:600">${money(s.amount)}</span>` : ''}
             <span class="chev" aria-hidden="true">›</span></button>`;
         }).join('')}</div>` : ''}`;
@@ -704,8 +707,16 @@
       groups.get(e.sentAt).push(e);
     });
     return [...groups.entries()]
-      .map(([sentAt, entries]) => ({ sentAt, entries: entries.sort(byWhen) }))
+      .map(([sentAt, entries]) => ({ sentAt, entries: entries.sort(byWhen), paidAt: entries[0].paidAt || null }))
       .sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+  }
+  // A sent form not marked as paid 3 weeks after sending should have been on a payslip by now.
+  const PAY_CHECK_DAYS = 21;
+  const unpaidTooLong = (f) => !f.paidAt && Date.now() - new Date(f.sentAt).getTime() > PAY_CHECK_DAYS * 864e5;
+  const overdueUnpaid = () => sentForms().filter(unpaidTooLong);
+  function unpaidNote() {
+    const n = overdueUnpaid().length;
+    return n ? `<button class="deadline late unpaid-note" data-act="go-claims">${n} sent form${n === 1 ? ' hasn’t' : 's haven’t'} been marked as paid after 3 weeks — check your payslip ›</button>` : '';
   }
 
   // A past form: rebuilt from its saved days, to view again or save as a PDF.
@@ -715,6 +726,10 @@
     openSheet('Sent form', `
       <p><b>${f.entries.length} day${f.entries.length === 1 ? '' : 's'}</b> · sent ${esc(fmtDay(isoDate(f.sentAt)))}${unit ? ` · ${esc(unit)}` : ''}</p>
       ${lateReason ? `<p class="muted small" style="margin-top:4px">Late submission reason: ${esc(lateReason)}</p>` : ''}
+      <div class="paid-box ${f.paidAt ? 'paid' : unpaidTooLong(f) ? 'overdue' : ''}">
+        <span>${f.paidAt ? `✓ Paid · marked ${esc(fmtDay(isoDate(f.paidAt)))}` : unpaidTooLong(f) ? 'Not marked as paid yet — check your payslip' : 'Waiting for payment'}</span>
+        <button type="button" class="btn ${f.paidAt ? 'outline' : 'primary'}" data-act="toggle-paid" data-sent="${esc(f.sentAt)}">${f.paidAt ? 'Undo' : 'Mark as paid'}</button>
+      </div>
       <div class="list" style="margin-top:12px">${f.entries.map((e) => entryRow(e)).join('')}</div>
       <div class="choices">
         <button type="button" class="choice home-choice" data-act="preview-claim" id="past-view" disabled><b>View form</b></button>
@@ -761,6 +776,11 @@
         <p class="small muted" style="margin:10px 0 12px">They scan this with their iPhone camera, or you send them the link.</p>
         <button class="btn soft" data-act="share-app">Send the link</button>
       </div>
+      <h2 class="section-title">Feedback</h2>
+      <div class="card">
+        <p class="small muted" style="margin-bottom:12px">Something not working, or an idea to make claiming easier?</p>
+        <a class="btn soft" href="${feedbackLink()}">Suggest a change or report a problem</a>
+      </div>
       <h2 class="section-title">Backup</h2>
       <div class="card">
         <p class="small muted" style="margin-bottom:12px">Everything is stored only on this phone.</p>
@@ -777,6 +797,8 @@
   const SUGGEST_EMAIL = 'zakarydoherty@gmail.com';
   const suggestLink = () => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent('Overtime Claims app – hospital suggestion')}`
     + `&body=${encodeURIComponent("Hi,\n\nI'd like the Overtime Claims app to work at:\n\nHospital / health service:\n\n(If you can, attach a blank copy of that hospital's overtime claim form.)\n\nThanks")}`;
+  const feedbackLink = () => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent('Overtime Claims app – feedback')}`
+    + `&body=${encodeURIComponent("Hi,\n\nWhat happened, or what would you change?\n\n\nPhone and iOS version (if it's a problem):\n\nThanks")}`;
 
   let welcomeStep = 0;
   function welcomeView() {
@@ -1349,6 +1371,18 @@
     },
     'send-view'(el) { if (pendingSend) { pendingSend.view = el.dataset.view; renderSend(); } },
     'sent-form'(el) { const f = sentForms()[Number(el.dataset.i)]; if (f) openSentForm(f); },
+    'toggle-paid'(el) {
+      const f = sentForms().find((x) => x.sentAt === el.dataset.sent);
+      if (!f) return;
+      const paidAt = f.paidAt ? null : new Date().toISOString();
+      f.entries.forEach((e) => { e.paidAt = paidAt; });
+      save();
+      toast(paidAt ? 'Marked as paid' : 'Marked as not paid');
+      openSentForm({ ...f, paidAt });
+      render();
+    },
+    'go-claims'() { route = { tab: 'claims' }; render(); scrollTop(); },
+    noop() {},
     // Save a past form again (share sheet on iPhone, download elsewhere) without asking about marking.
     'save-past'() {
       const p = pendingSend;
