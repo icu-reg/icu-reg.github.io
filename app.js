@@ -190,7 +190,7 @@
     });
 
     // In the Overtime app, Back on the main on-call screens returns to its Main menu.
-    if (EMBED && !inShift) { $('#back').hidden = false; $('#back').textContent = '‹ Menu'; }
+    if (EMBED && !inShift) { $('#back').hidden = false; $('#back').textContent = '‹ Main menu'; }
     else $('#back').textContent = '‹ Back';
     if (route.tab === 'home') { $('#title').textContent = EMBED ? 'On call' : 'On-Call Log'; view.innerHTML = homeView(); startTicker(); }
     else if (inShift) { $('#title').textContent = 'On-call period'; view.innerHTML = shiftView(route.shiftId); }
@@ -1516,7 +1516,8 @@
     'shift-pdf'(el) { const s = state.shifts.find((x) => x.id === el.dataset.id); if (s) makePdf([s]); },
     'range-pdf'() { rangeForm(); },
     back() {
-      if (EMBED && !route.shiftId) { location.href = '../'; return; }
+      // Back to the Main menu: from now on the app opens there again.
+      if (EMBED && !route.shiftId) { try { localStorage.setItem('ot-last-section', 'menu'); } catch {} location.href = '../?menu'; return; }
       route.shiftId = null; render();
     },
     'sheet-cancel'() { closeSheet(); },

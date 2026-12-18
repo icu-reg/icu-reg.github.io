@@ -367,14 +367,13 @@
         ${dueBanners()}
         <div class="choices">
           <button class="choice home-choice main-choice" data-act="wiz-begin"><b>Log overtime</b></button>
-          ${!isRegistrar() ? '' : onCallNow()
-            ? '<button class="choice home-choice main-choice oncall-now" data-act="open-oncall"><b>On call now — log a call</b></button>'
-            : '<button class="choice home-choice main-choice" data-act="open-oncall" data-start="1"><b>Start on-call shift</b></button>'}
-          <button class="choice home-choice main-choice" data-act="send-all"><b>Create overtime claim form</b></button>
-          ${!isRegistrar() || onCallNow() ? '' : '<p class="center"><button class="link small" data-act="open-oncall">On-call history and recall forms</button></p>'}
+          ${isRegistrar()
+            ? `<button class="choice home-choice main-choice ${onCallNow() ? 'oncall-now' : ''}" data-act="open-oncall"><b>On call</b>${onCallNow() ? '<span>On call now — log a call</span>' : ''}</button>`
+            : '<button class="choice home-choice main-choice" data-act="send-all"><b>Create overtime claim form</b></button>'}
         </div>
         ${u.length ? `<h2 class="section-title">Ready to send <span class="muted">· tap to edit</span></h2>
-          <div class="list">${u.map((e) => entryRow(e)).join('')}</div>` : ''}
+          <div class="list">${u.map((e) => entryRow(e)).join('')}</div>
+          ${isRegistrar() ? '<button class="btn soft" data-act="send-all" style="margin-top:12px">Create overtime claim form</button>' : ''}` : ''}
         ${waitingSection()}`;
     }
     if (w.step === 'type') {
@@ -1289,7 +1288,8 @@
       wiz.manualDate = false; wizGo(2);
     },
     'wiz-begin'() { startLog(); },
-    'open-oncall'(el) { location.href = el.dataset.start ? 'oncall/?start=1' : 'oncall/'; },
+    // The app reopens on the on-call screen until they come back to this menu.
+    'open-oncall'() { try { localStorage.setItem('ot-last-section', 'oncall'); } catch {} location.href = 'oncall/'; },
     'wiz-kind'(el) {
       wiz.kind = el.dataset.kind;
       // Teaching times are separate from rostered finishes, so don't carry the last rostered finish over.

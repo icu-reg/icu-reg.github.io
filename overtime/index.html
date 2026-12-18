@@ -16,6 +16,17 @@
 <meta name="apple-mobile-web-app-title" content="Overtime">
 <meta name="format-detection" content="telephone=no">
 <meta name="robots" content="noindex">
+<script>
+  // Reopen on the on-call screen if that's where they were last, unless this year's 1 Feb welcome is due.
+  try {
+    if (localStorage.getItem('ot-last-section') === 'oncall' && !/[?&]menu\b/.test(location.search)) {
+      var st = (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {}, d = new Date();
+      var cy = d.getMonth() >= 1 ? d.getFullYear() : d.getFullYear() - 1;
+      if (/^reg/.test(st.level || '') && !(cy >= 2027 && (st.yearGreeted || 0) < cy)) location.replace('oncall/');
+    }
+    if (/[?&]menu\b/.test(location.search)) history.replaceState(null, '', location.pathname);
+  } catch (e) {}
+</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/clock-180.png">
 <link rel="icon" type="image/png" href="icons/clock-192.png">

@@ -292,3 +292,4 @@ body { background: var(--bg); }
 @keyframes ny-rise { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .newyear-card { animation: none; } }
 .big-time.small-dt { font-size: 22px; }
+.main-choice.oncall-now span { color: #fff; opacity: .9; }
