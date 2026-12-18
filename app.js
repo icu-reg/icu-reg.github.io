@@ -577,7 +577,7 @@
       .slice(0, 5);
   }
 
-  const FROM_PRESETS = ['HMO (Ward)', 'Reg (ED)', 'Patient (Switch)', 'ICU', 'External hospital'];
+  const FROM_PRESETS = ['Ward', 'ED', 'ICU', 'Switch', 'External hospital'];
   let formCallId = null;
   const DUR_CHOICES = [5, 10, 15, 20];
   // The date and time someone left home: within an ended on-call period, or the most recent such time.
@@ -617,7 +617,7 @@
     const lastPhys = [...state.calls].filter((x) => x.type === 'recall').sort((a, b) => b.time.localeCompare(a.time))[0] || {};
     const kmTo = c.kmTo ?? (isNew ? (lastPhys.kmTo ?? '') : ''), kmFrom = c.kmFrom ?? (isNew ? (lastPhys.kmFrom ?? '') : '');
     const seen = new Set();
-    const froms = [...recentFroms(), ...FROM_PRESETS].filter((v) => !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase())).slice(0, 7);
+    const froms = [...FROM_PRESETS.slice(0, 2), ...recentFroms(), ...FROM_PRESETS].filter((v) => !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase())).slice(0, 7);
     const chip = (target, value, label) => `<button type="button" class="chip" data-act="chip" data-target="${target}" data-value="${esc(value)}">${esc(label ?? value)}</button>`;
     const html = `<div class="cf">
       <div class="paybanner" id="paybanner"></div>
