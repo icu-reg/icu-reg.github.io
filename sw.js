@@ -1,5 +1,5 @@
 // Offline support: try the network first (so updates arrive), fall back to the cached copy.
-const CACHE = 'oncall-log-v13';
+const CACHE = 'oncall-log-v14';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/qrcode.js',

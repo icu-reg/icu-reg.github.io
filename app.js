@@ -172,6 +172,16 @@
       if (welcomeStep === 2) mountPad($('#sigpad'));
       return;
     }
+    // Logging a call, one question at a time.
+    if (cw) {
+      $('#back').hidden = true;
+      $('#title').textContent = 'Log a call';
+      view.innerHTML = callWizView();
+      document.body.classList.toggle('has-foot', !!view.querySelector('.wiz-foot'));
+      measureTabbar();
+      return;
+    }
+    document.body.classList.remove('has-foot');
     const inShift = route.tab === 'history' && route.shiftId;
     $('#back').hidden = !inShift;
     document.querySelectorAll('.tabbar button').forEach((b) => {
@@ -700,6 +710,216 @@
     refreshCallForm();
   }
 
+  // ---------- step-by-step call logging (inside Overtime) ----------
+  // Remote: type → time → length → who called → URN. Went in: type → left home → got back → km → who → URN.
+  let cw = null;
+  const CW_FROM = ['Ward', 'ED', 'ICU', 'Switch', 'External hospital'];
+  const CW_STEPS = { phone: ['type', 'time', 'dur', 'from', 'urn'], recall: ['type', 'left', 'back', 'km', 'from', 'urn'] };
+  const t12 = (hhmm) => {
+    if (!/^\d\d:\d\d$/.test(hhmm || '')) return '';
+    const [h, m] = hhmm.split(':').map(Number);
+    return `${h % 12 || 12}${m ? ':' + pad(m) : ''}${h < 12 ? 'am' : 'pm'}`;
+  };
+  const nowHHMM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  function measureTabbar() {
+    const bar = $('.tabbar');
+    if (bar && bar.offsetHeight) document.documentElement.style.setProperty('--tabbar-h', bar.offsetHeight + 'px');
+  }
+  function startCallWiz(shiftId) {
+    const shift = state.shifts.find((x) => x.id === shiftId);
+    const lastPhys = [...state.calls].filter((x) => x.type === 'recall').sort((a, b) => b.time.localeCompare(a.time))[0] || {};
+    cw = { shiftId, back: { ...route }, past: !!(shift && shift.end), step: 'type', hist: [], type: '',
+      ago: null, time: shift && shift.end ? toInput(shift.start) : toInput(Date.now()), manualTime: !!(shift && shift.end),
+      duration: '', manualDur: false, leftHome: '', backHome: '', kmTo: lastPhys.kmTo ?? '', kmFrom: lastPhys.kmFrom ?? '',
+      from: '', otherFrom: false, reason: '', urn: '', patient: '', savedId: null };
+    render(); window.scrollTo(0, 0); $('#view').scrollTop = 0;
+  }
+  function cwGo(step) {
+    if (cw.step !== step) cw.hist.push(cw.step);
+    cw.step = step; render(); $('#view').scrollTop = 0;
+  }
+  // When the call started: a quick choice counts back from now.
+  const cwTime = () => (cw.ago != null ? new Date(Date.now() - cw.ago * 60000).toISOString() : fromInput(cw.time));
+  function cwSoFar() {
+    const bits = [cw.type === 'recall' ? 'Went in' : 'Remote'];
+    if (cw.type === 'phone' && cw.hist.includes('time')) bits.push(cw.ago != null ? (cw.ago ? `${cw.ago} mins ago` : 'now') : fmtDateTime(fromInput(cw.time) || Date.now()));
+    if (cw.type === 'phone' && cw.hist.includes('dur') && cw.duration) bits.push(`${cw.duration} min`);
+    if (cw.type === 'recall' && cw.hist.includes('left')) bits.push(`left ${t12(cw.leftHome)}`);
+    if (cw.type === 'recall' && cw.hist.includes('back')) bits.push(`back ${t12(cw.backHome)}`);
+    if (cw.type === 'recall' && cw.hist.includes('km')) { const km = (parseFloat(cw.kmTo) || 0) + (parseFloat(cw.kmFrom) || 0); if (km) bits.push(`${km} km`); }
+    if (cw.hist.includes('from') && cw.from) bits.push(cw.reason ? `${cw.from} (${cw.reason})` : cw.from);
+    return bits.join(' · ');
+  }
+  function callWizView() {
+    const steps = CW_STEPS[cw.type || 'phone'];
+    const pos = cw.step === 'hospital' ? steps.indexOf('from') : steps.indexOf(cw.step);
+    const head = (q) => `<div class="wiz-head">
+        <button class="link" data-act="cw-back">‹ ${cw.step === 'type' ? 'Cancel' : 'Back'}</button>
+        <span class="wiz-dots" aria-label="Step ${pos + 1} of ${steps.length}">${steps.map((_, i) => `<i class="${i <= pos ? 'on' : ''}"></i>`).join('')}</span>
+      </div>
+      ${cw.step !== 'type' ? `<p class="wiz-sofar">${esc(cwSoFar())}</p>` : ''}
+      <h2 class="wiz-q">${q}</h2>`;
+    const foot = (html) => `<div class="wiz-foot">${html}</div>`;
+    const next = (act, label = 'Next') => foot(`<button class="btn primary huge" data-act="${act}">${label}</button>`);
+    const opt = (act, data, label, sub = '') => `<button class="choice row-choice" data-act="${act}" ${data}><b>${label}</b>${sub ? `<span>${sub}</span>` : ''}</button>`;
+    const manual = (act, sub = 'Enter it yourself') => `<button class="choice row-choice manual" data-act="${act}"><b>Manual</b><span>${sub}</span></button>`;
+
+    if (cw.step === 'type') {
+      return `${head('What kind of call?')}
+        <div class="choices">
+          <button class="choice kind-choice" data-act="cw-type" data-type="phone"><b>Remote</b><span>By phone or computer, from home</span></button>
+          <button class="choice kind-choice" data-act="cw-type" data-type="recall"><b>Went in</b><span>You had to go into the hospital</span></button>
+        </div>`;
+    }
+    if (cw.step === 'time') {
+      if (cw.manualTime) {
+        return `${head('When did the call start?')}
+          <input type="datetime-local" class="big-time small-dt" data-cw="time" value="${esc(cw.time)}" aria-label="Call start">
+          <p class="center muted small" style="margin-top:10px">Tap to change it, then Next.</p>
+          ${next('cw-time-typed')}`;
+      }
+      return `${head('When did the call start?')}
+        <div class="choices">
+          ${[[0, 'Now'], [5, '5 mins ago'], [10, '10 mins ago'], [15, '15 mins ago']].map(([m, label]) => opt('cw-ago', `data-min="${m}"`, label, fmtTime(Date.now() - m * 60000))).join('')}
+          ${manual('cw-manual-time', 'Enter the time')}
+        </div>`;
+    }
+    if (cw.step === 'dur') {
+      if (cw.manualDur) {
+        return `${head('How long was the call?')}
+          <input class="big-time" data-cw="duration" value="${esc(cw.duration)}" inputmode="numeric" pattern="[0-9]*" placeholder="mins" aria-label="Minutes">
+          <p class="center muted small" style="margin-top:10px">Minutes</p>
+          ${next('cw-dur-typed')}`;
+      }
+      return `${head('How long was the call?')}
+        <div class="choices">
+          ${DUR_CHOICES.map((m) => opt('cw-dur', `data-min="${m}"`, `${m} mins`)).join('')}
+          ${manual('cw-manual-dur', 'Enter the minutes')}
+        </div>`;
+    }
+    if (cw.step === 'left' || cw.step === 'back') {
+      const left = cw.step === 'left', key = left ? 'leftHome' : 'backHome';
+      return `${head(left ? 'When did you leave home?' : 'When did you get back home?')}
+        <input type="time" class="big-time" data-cw="${key}" value="${esc(cw[key])}" aria-label="${left ? 'Left home' : 'Got back home'}">
+        <p class="center muted small" style="margin-top:10px">${left ? 'Travel time is paid, so this is when you set off.' : `Paid from ${t12(cw.leftHome)} until you got home.`}</p>
+        ${foot(`<button class="btn soft" data-act="cw-now" data-key="${key}">Now (${t12(nowHHMM())})</button>
+          <button class="btn primary huge" data-act="cw-home-next">Next</button>`)}`;
+    }
+    if (cw.step === 'km') {
+      const km = (parseFloat(cw.kmTo) || 0) + (parseFloat(cw.kmFrom) || 0);
+      const rate = KM_RATES[state.settings.engine] || KM_RATES.small;
+      return `${head('How far did you drive?')}
+        <div class="two">
+          <label class="field"><span>Km to work</span><input class="big-input" data-cw="kmTo" value="${esc(cw.kmTo)}" inputmode="decimal" placeholder="km"></label>
+          <label class="field"><span>Km back home</span><input class="big-input" data-cw="kmFrom" value="${esc(cw.kmFrom)}" inputmode="decimal" placeholder="km"></label>
+        </div>
+        <p class="center muted small" id="cw-km-note">${km ? `${km} km × ${money(rate)} = ${money(km * rate)} car allowance` : 'Used for the car allowance.'}</p>
+        ${next('cw-km-next')}`;
+    }
+    if (cw.step === 'from') {
+      if (cw.otherFrom) {
+        return `${head('Who called?')}
+          <input class="big-input" data-cw="from" value="${esc(cw.from)}" maxlength="40" autocapitalize="words" autocomplete="off" placeholder="e.g. Pharmacy" aria-label="Who called">
+          ${next('cw-from-typed')}`;
+      }
+      const extra = recentFroms().filter((v) => !CW_FROM.some((x) => x.toLowerCase() === v.toLowerCase())).slice(0, 2);
+      return `${head('Who called?')}
+        <div class="choices">
+          ${[...CW_FROM, ...extra].map((v) => opt('cw-from', `data-from="${esc(v)}"`, esc(v))).join('')}
+          ${manual('cw-other-from', 'Type it in')}
+        </div>`;
+    }
+    if (cw.step === 'hospital') {
+      return `${head('Which hospital?')}
+        <input class="big-input" data-cw="reason" value="${esc(cw.reason)}" maxlength="50" autocapitalize="words" autocomplete="off" placeholder="e.g. Box Hill Hospital" aria-label="Which hospital">
+        <p class="muted small" style="margin:10px 4px 0">The form asks which external hospital called.</p>
+        ${next('cw-hospital-next')}`;
+    }
+    if (cw.step === 'urn') {
+      return `${head('Patient URN')}
+        <input class="big-input urn" data-cw="urn" value="${esc(cw.urn)}" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="1234567" aria-label="Patient URN">
+        <input class="big-input" data-cw="patient" value="${esc(cw.patient)}" maxlength="5" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Initials (optional)" aria-label="Patient initials">
+        ${next('cw-save', 'Save call')}`;
+    }
+    // Saved
+    const c = state.calls.find((x) => x.id === cw.savedId);
+    if (!c) { cw = null; return homeView(); }
+    let line;
+    if (c.type === 'recall') {
+      line = `<p class="paybanner paid">✓ Went in · ${fmtDur(physMins(c) * 60000)} home to home</p>`;
+    } else {
+      const info = paidInfo().get(c.id) || { paid: true };
+      line = info.paid ? '<p class="paybanner paid">✓ Paid call</p>'
+        : `<p class="paybanner unpaid">No extra pay · within the hour of your last paid call (next paid from ${fmtTime(info.by + HOUR)})</p>`;
+    }
+    return `<div class="done">
+        <div class="tick" aria-hidden="true">✓</div>
+        <h2 class="wiz-q" style="text-align:center">Call logged</h2>
+        <p class="center muted">${esc(fmtDateTime(c.time))}${c.type === 'phone' && c.duration ? ` · ${c.duration} min` : ''}${c.from ? ` · ${esc(c.from)}` : ''}${c.urn ? ` · URN ${esc(c.urn)}` : ''}</p>
+        ${line}
+        <p class="center"><button class="link small" data-act="cw-undo">Undo — remove this call</button></p>
+        ${foot(`<button class="btn primary huge" data-act="cw-again">Log another call</button>
+          <button class="btn soft" data-act="cw-done">Done</button>`)}
+      </div>`;
+  }
+  function cwSave() {
+    const time = cw.type === 'recall' ? homeTime(cw.leftHome, state.shifts.find((x) => x.id === cw.shiftId)) : cwTime();
+    if (!time) { toast('Check the start time'); return; }
+    const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return n >= 0 ? Math.round(n * 10) / 10 : ''; };
+    const recall = cw.type === 'recall';
+    const call = { id: uid(), shiftId: cw.shiftId, time, type: recall ? 'recall' : 'phone',
+      urn: cw.urn.trim().toUpperCase(), patient: cw.patient.trim().toUpperCase(), from: cw.from.trim(), reason: cw.reason.trim(),
+      duration: recall ? spanMins(cw.leftHome, cw.backHome) : (parseInt(cw.duration, 10) || ''), notes: '', travel: '',
+      kmTo: recall ? num(cw.kmTo) : '', kmFrom: recall ? num(cw.kmFrom) : '', leftHome: recall ? cw.leftHome : '', backHome: recall ? cw.backHome : '' };
+    state.calls.push(call); save();
+    cw.savedId = call.id; cw.step = 'saved'; cw.hist = [];
+    render(); $('#view').scrollTop = 0;
+  }
+  const cwActions = {
+    'cw-type'(el) { cw.type = el.dataset.type; cwGo(cw.type === 'recall' ? 'left' : 'time'); },
+    'cw-ago'(el) { cw.ago = Number(el.dataset.min); cwGo('dur'); },
+    'cw-manual-time'() { cw.manualTime = true; cw.ago = null; render(); },
+    'cw-time-typed'() {
+      const t = fromInput(cw.time);
+      if (!t) { toast('Enter the time'); return; }
+      if (new Date(t) > new Date(Date.now() + 5 * 60000)) { toast('That time is in the future'); return; }
+      cw.ago = null; cwGo('dur');
+    },
+    'cw-dur'(el) { cw.duration = el.dataset.min; cw.manualDur = false; cwGo('from'); },
+    'cw-manual-dur'() { cw.manualDur = true; render(); setTimeout(() => $('[data-cw=duration]')?.focus(), 50); },
+    'cw-dur-typed'() { if (!(parseInt(cw.duration, 10) > 0)) { toast('Enter the minutes'); return; } cwGo('from'); },
+    'cw-now'(el) { cw[el.dataset.key] = nowHHMM(); render(); },
+    'cw-home-next'() {
+      if (cw.step === 'left') { if (!cw.leftHome) { toast('Enter when you left home'); return; } cwGo('back'); return; }
+      if (!cw.backHome) { toast('Enter when you got back'); return; }
+      if (spanMins(cw.leftHome, cw.backHome) > 16 * 60) { toast('Over 16 hours — check the times'); return; }
+      cwGo('km');
+    },
+    'cw-km-next'() { cwGo('from'); },
+    'cw-from'(el) {
+      cw.from = el.dataset.from; cw.otherFrom = false;
+      if (cw.from === 'External hospital') { cwGo('hospital'); return; }
+      cw.reason = ''; cwGo('urn');
+    },
+    'cw-other-from'() { cw.otherFrom = true; if (CW_FROM.includes(cw.from)) cw.from = ''; render(); setTimeout(() => $('[data-cw=from]')?.focus(), 50); },
+    'cw-from-typed'() { if (!cw.from.trim()) { toast('Enter who called'); return; } cw.reason = ''; cwGo('urn'); },
+    'cw-hospital-next'() { if (!cw.reason.trim()) { toast('Enter which hospital'); return; } cwGo('urn'); },
+    'cw-save'() { cwSave(); },
+    'cw-back'() {
+      if (cw.step === 'time' && cw.manualTime && !cw.past) { cw.manualTime = false; render(); return; }
+      if (cw.step === 'dur' && cw.manualDur) { cw.manualDur = false; render(); return; }
+      if (cw.step === 'from' && cw.otherFrom) { cw.otherFrom = false; render(); return; }
+      if (!cw.hist.length) { route = cw.back; cw = null; render(); return; }
+      cw.step = cw.hist.pop(); render();
+    },
+    'cw-undo'() {
+      state.calls = state.calls.filter((x) => x.id !== cw.savedId); save();
+      route = cw.back; cw = null; render(); toast('Call removed');
+    },
+    'cw-again'() { startCallWiz(cw.shiftId); },
+    'cw-done'() { route = cw.back; cw = null; render(); },
+  };
+
   // Keeps the call sheet's live hints in step with what has been entered.
   function refreshCallForm() {
     const form = $('#sheet-form');
@@ -1145,7 +1365,8 @@
       s.end = new Date().toISOString(); save();
       route = { tab: 'history', shiftId: s.id }; render();
     },
-    'new-call'(el) { callForm(el.dataset.shift, null); },
+    'new-call'(el) { if (EMBED) startCallWiz(el.dataset.shift); else callForm(el.dataset.shift, null); },
+    ...cwActions,
     'send-unsent'() { const u = unsentShifts(); if (u.length) makePdf(u); },
     'pick-unit'(el) { const i = $('#sheet-form [name=unit]'); if (i) i.value = el.dataset.unit; },
     'send-view'(el) { if (pendingSend) { pendingSend.view = el.dataset.view; renderRecallSend(); } },
@@ -1290,13 +1511,22 @@
 
   document.addEventListener('click', (e) => {
     const tab = e.target.closest('[data-tab]');
-    if (tab) { if (!state.settings.onboarded) return; route = { tab: tab.dataset.tab, shiftId: null }; render(); window.scrollTo(0, 0); return; }
+    if (tab) { if (!state.settings.onboarded) return; cw = null; route = { tab: tab.dataset.tab, shiftId: null }; render(); window.scrollTo(0, 0); return; }
     const el = e.target.closest('[data-act]');
     if (el && actions[el.dataset.act]) actions[el.dataset.act](el);
   });
   $('#sheet-form').addEventListener('input', refreshCallForm);
   $('#sheet-form').addEventListener('change', refreshCallForm);
   document.addEventListener('input', (e) => {
+    const ck = e.target.dataset && e.target.dataset.cw;
+    if (ck && cw) {
+      cw[ck] = e.target.value;
+      if (ck === 'kmTo' || ck === 'kmFrom') {
+        const km = (parseFloat(cw.kmTo) || 0) + (parseFloat(cw.kmFrom) || 0), rate = KM_RATES[state.settings.engine] || KM_RATES.small;
+        const n = $('#cw-km-note'); if (n) n.textContent = km ? `${km} km × ${money(rate)} = ${money(km * rate)} car allowance` : 'Used for the car allowance.';
+      }
+      return;
+    }
     const key = e.target.dataset && e.target.dataset.setting;
     if (key) { state.settings[key] = e.target.value; save(); if (key === 'form' && state.settings.onboarded) render(); }
   });
@@ -1304,7 +1534,7 @@
     if (e.target.id === 'restore-file' && e.target.files[0]) restore(e.target.files[0]);
   });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && state.settings.onboarded && route.tab === 'home' && !$('#sheet').open) render();
+    if (!document.hidden && state.settings.onboarded && route.tab === 'home' && !cw && !$('#sheet').open) render();
   });
 
   // ---------- boot ----------
