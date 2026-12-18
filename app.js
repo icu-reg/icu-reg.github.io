@@ -628,7 +628,9 @@
   }
 
   const FROM_PRESETS = ['Ward', 'ED', 'ICU', 'Switch', 'External hospital'];
-  let formCallId = null;
+  let formCallId = null, formShift = null;
+  // "HH:MM" of a date, for time-only inputs; the date comes from the on-call period (homeTime).
+  const toHM = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const DUR_CHOICES = [5, 10, 15, 20];
   // The date and time someone left home: within an ended on-call period, or the most recent such time.
   function homeTime(hhmm, shift) {
@@ -659,7 +661,7 @@
     const shift = state.shifts.find((s) => s.id === shiftId);
     // Adding to a finished period: default the time to that period, not to "now".
     if (isNew && shift && shift.end) c.time = shift.start;
-    formCallId = isNew ? '__new' : c.id;
+    formCallId = isNew ? '__new' : c.id; formShift = shift;
     // New calls in a running period start on "Now"; others show the exact time to edit.
     const ago = isNew && !(shift && shift.end) ? 0 : null;
     const durManual = c.duration !== '' && c.duration != null && !DUR_CHOICES.includes(Number(c.duration));
@@ -691,7 +693,7 @@
           ${[[0, 'Now'], [5, '5 mins ago'], [10, '10 mins ago'], [15, '15 mins ago']].map(([m, label]) => `<button type="button" class="chip ${ago === m ? 'on' : ''}" data-act="time-ago" data-min="${m}">${label}</button>`).join('')}
         </div>
         <button type="button" class="chip manual-opt ${ago === null ? 'on' : ''}" data-act="time-manual">Manual</button>
-        <input type="datetime-local" name="time" id="time-input" value="${toInput(c.time)}" data-ago="${ago ?? ''}" ${ago === null ? '' : 'hidden'} required aria-label="Start time">
+        <input type="time" name="time" id="time-input" class="minutes-wide" value="${toHM(c.time)}" data-ago="${ago ?? ''}" ${ago === null ? '' : 'hidden'} required aria-label="Start time">
       </div>
       <div class="cf-field" id="dur-group"><span><b id="dur-label">Duration of call</b> <em id="finish-label"></em></span>
         <div class="opt-grid" id="dur-chips">${DUR_CHOICES.map((m) => `<button type="button" class="chip" data-act="dur-pick" data-min="${m}">${m} mins</button>`).join('')}</div>
@@ -724,8 +726,9 @@
       // Physical recalls are logged from leaving home to getting back; that span is the time claimed.
       if (physical && (!d.leftHome || !d.backHome)) { toast('Enter when you left home and got back'); return false; }
       const time = physical ? homeTime(d.leftHome, shift)
-        : agoSel !== '' && agoSel != null ? new Date(Date.now() - Number(agoSel) * 60000).toISOString() : fromInput(d.time);
+        : agoSel !== '' && agoSel != null ? new Date(Date.now() - Number(agoSel) * 60000).toISOString() : d.time ? homeTime(d.time, shift) : null;
       if (!time) { toast('Please enter the time of the call'); return false; }
+      if (!physical && shift && new Date(time) < new Date(new Date(shift.start).getTime() - HOUR)) { toast('That’s before this on-call started'); return false; }
       const num = (v) => { const n = parseFloat(String(v || '').replace(',', '.')); return n >= 0 ? Math.round(n * 10) / 10 : ''; };
       const fields = {
         time,
@@ -769,7 +772,7 @@
     const shift = state.shifts.find((x) => x.id === shiftId);
     const lastPhys = [...state.calls].filter((x) => x.type === 'recall').sort((a, b) => b.time.localeCompare(a.time))[0] || {};
     cw = { shiftId, back: { ...route }, past: !!(shift && shift.end), step: 'type', hist: [], type: '',
-      ago: null, time: shift && shift.end ? toInput(shift.start) : toInput(Date.now()), manualTime: !!(shift && shift.end),
+      ago: null, time: toHM(shift && shift.end ? shift.start : Date.now()), manualTime: !!(shift && shift.end),
       duration: '', manualDur: false, leftHome: '', backHome: '', kmTo: lastPhys.kmTo ?? '', kmFrom: lastPhys.kmFrom ?? '',
       from: '', otherFrom: false, reason: '', urn: '', patient: '', savedId: null };
     render(); window.scrollTo(0, 0); $('#view').scrollTop = 0;
@@ -779,10 +782,11 @@
     cw.step = step; render(); $('#view').scrollTop = 0;
   }
   // When the call started: a quick choice counts back from now.
-  const cwTime = () => (cw.ago != null ? new Date(Date.now() - cw.ago * 60000).toISOString() : fromInput(cw.time));
+  const cwTime = () => (cw.ago != null ? new Date(Date.now() - cw.ago * 60000).toISOString()
+    : cw.time ? homeTime(cw.time, state.shifts.find((x) => x.id === cw.shiftId)) : null);
   function cwSoFar() {
     const bits = [cw.type === 'recall' ? 'Went in' : 'Remote'];
-    if (cw.type === 'phone' && cw.hist.includes('time')) bits.push(cw.ago != null ? (cw.ago ? `${cw.ago} mins ago` : 'now') : fmtDateTime(fromInput(cw.time) || Date.now()));
+    if (cw.type === 'phone' && cw.hist.includes('time')) bits.push(cw.ago != null ? (cw.ago ? `${cw.ago} mins ago` : 'now') : t12(cw.time));
     if (cw.type === 'phone' && cw.hist.includes('dur') && cw.duration) bits.push(`${cw.duration} min`);
     if (cw.type === 'recall' && cw.hist.includes('left')) bits.push(`left ${t12(cw.leftHome)}`);
     if (cw.type === 'recall' && cw.hist.includes('back')) bits.push(`back ${t12(cw.backHome)}`);
@@ -814,7 +818,7 @@
     if (cw.step === 'time') {
       if (cw.manualTime) {
         return `${head('When did the call start?')}
-          <input type="datetime-local" class="big-time small-dt" data-cw="time" value="${esc(cw.time)}" aria-label="Call start">
+          <input type="time" class="big-time" data-cw="time" value="${esc(cw.time)}" aria-label="Call start">
           <p class="center muted small" style="margin-top:10px">Tap to change it, then Next.</p>
           ${next('cw-time-typed')}`;
       }
@@ -921,9 +925,9 @@
     'cw-ago'(el) { cw.ago = Number(el.dataset.min); cwGo('dur'); },
     'cw-manual-time'() { cw.manualTime = true; cw.ago = null; render(); },
     'cw-time-typed'() {
-      const t = fromInput(cw.time);
-      if (!t) { toast('Enter the time'); return; }
-      if (new Date(t) > new Date(Date.now() + 5 * 60000)) { toast('That time is in the future'); return; }
+      if (!cw.time) { toast('Enter the time'); return; }
+      const sh = state.shifts.find((x) => x.id === cw.shiftId);
+      if (sh && new Date(cwTime()) < new Date(new Date(sh.start).getTime() - HOUR)) { toast('That’s before this on-call started'); return; }
       cw.ago = null; cwGo('dur');
     },
     'cw-dur'(el) { cw.duration = el.dataset.min; cw.manualDur = false; cwGo('from'); },
@@ -967,7 +971,7 @@
     const banner = $('#paybanner');
     if (!banner) return;
     const d = Object.fromEntries(new FormData(form).entries());
-    const start = new Date(d.time);
+    const start = d.time ? new Date(homeTime(d.time, formShift)) : new Date();
     const physical = d.type === 'recall';
     $('#travel-group').hidden = !physical;
     $('#start-group').hidden = physical;
@@ -1470,7 +1474,7 @@
       const i = $('#time-input');
       if (!i) return;
       i.dataset.ago = el.dataset.min; i.hidden = true;
-      i.value = toInput(Date.now() - Number(el.dataset.min) * 60000);
+      i.value = toHM(Date.now() - Number(el.dataset.min) * 60000);
       $('#time-chips').querySelectorAll('.chip').forEach((b) => b.classList.toggle('on', b === el));
       $('#sheet-form [data-act=time-manual]').classList.remove('on');
       refreshCallForm();
