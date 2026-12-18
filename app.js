@@ -84,11 +84,10 @@
     return info;
   }
   const paidIds = () => new Set([...paidInfo()].filter(([, v]) => v.paid).map(([k]) => k));
-  // On-call allowance is paid per on-call period; default to one per 12 hours or part thereof.
+  // On-call allowance is paid once per on-call period, however long it runs (can be overridden per shift).
   function allowancePeriods(s) {
     if (s.allowancePeriods !== '' && s.allowancePeriods != null && parseInt(s.allowancePeriods, 10) >= 0) return parseInt(s.allowancePeriods, 10);
-    const end = s.end ? new Date(s.end) : new Date();
-    return Math.max(1, Math.ceil((end - new Date(s.start)) / (12 * HOUR)));
+    return 1;
   }
   function hourlyRate() {
     const st = state.settings;
@@ -407,7 +406,7 @@
       ${line('Remote recalls', `${p.paid} paid × min 1 h = ${hrs(p.remoteHours)} h × ${p.mult}${p.unpaid ? ` · ${p.unpaid} not paid` : ''}`, p.remotePay)}
       ${p.physical ? line('Physical recalls', `${p.physical} × min 3 h, home to home = ${hrs(Math.round(p.physHours * 100) / 100)} h · first 2 h at 1.5, then 2`, p.physPay) : ''}
       ${p.km ? line('Car allowance', `${p.km} km × ${money(p.kmRate)}`, p.carPay) : ''}
-      ${line('On-call allowance', `${p.periods} period${p.periods === 1 ? '' : 's'} × ${money(p.allowEach)}${shift.publicHoliday ? ' (public holiday)' : ''}`, p.allowance)}
+      ${line('On-call allowance', `${p.periods === 1 ? 'Once per on-call' : `${p.periods} × ${money(p.allowEach)}`}${shift.publicHoliday ? ' (public holiday)' : ''}`, p.allowance)}
       <p class="muted small" style="margin-top:10px">${who}, ${money(p.rate)}/h (base rate + 6% MOU). Physical recalls count travel time.</p>
     </section>`;
   }
@@ -1015,7 +1014,7 @@
         <input type="datetime-local" name="start" value="${toInput(shift.start)}" required></label>
       <label class="field"><span>On-call ended ${shift.end ? '' : '(leave empty if still on call)'}</span>
         <input type="datetime-local" name="end" value="${shift.end ? toInput(shift.end) : ''}"></label>
-      <label class="field"><span>On-call allowance periods (blank = one per 12 hours)</span>
+      <label class="field"><span>On-call allowances (blank = 1 per on-call)</span>
         <input name="allowancePeriods" value="${esc(shift.allowancePeriods ?? '')}" inputmode="numeric" pattern="[0-9]*" placeholder="${allowancePeriods({ ...shift, allowancePeriods: '' })}"></label>
       <label class="check"><input type="checkbox" name="publicHoliday" ${shift.publicHoliday ? 'checked' : ''}><span>Public holiday on-call (higher allowance)</span></label>`;
     openSheet('Edit times', html, (d) => {
