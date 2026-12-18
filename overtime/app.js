@@ -367,7 +367,11 @@
         ${dueBanners()}
         <div class="choices">
           <button class="choice home-choice main-choice" data-act="wiz-begin"><b>Log overtime</b></button>
+          ${onCallNow()
+            ? '<button class="choice home-choice main-choice oncall-now" data-act="open-oncall"><b>On call now — log a call</b></button>'
+            : '<button class="choice home-choice main-choice" data-act="open-oncall" data-start="1"><b>Start on-call shift</b></button>'}
           <button class="choice home-choice main-choice" data-act="send-all"><b>Create overtime claim form</b></button>
+          ${onCallNow() ? '' : '<p class="center"><button class="link small" data-act="open-oncall">On-call history and recall forms</button></p>'}
         </div>
         ${u.length ? `<h2 class="section-title">Ready to send <span class="muted">· tap to edit</span></h2>
           <div class="list">${u.map((e) => entryRow(e)).join('')}</div>` : ''}
@@ -547,6 +551,12 @@
           : `<button class="btn primary huge" data-act="send-all">Create &amp; send claim form</button>
              <button class="btn soft" data-act="wiz-more">Enter more overtime</button>`)}
       </div>`;
+  }
+
+  // The on-call section (oncall/) keeps its periods and calls under its own key on this phone.
+  function onCallNow() {
+    try { return ((JSON.parse(localStorage.getItem('oncall-log-v1')) || {}).shifts || []).some((s) => !s.end); }
+    catch { return false; }
   }
 
   // Action buttons pinned to the bottom of the screen, just above the tab bar.
@@ -1278,6 +1288,7 @@
       wiz.manualDate = false; wizGo(2);
     },
     'wiz-begin'() { startLog(); },
+    'open-oncall'(el) { location.href = el.dataset.start ? 'oncall/?start=1' : 'oncall/'; },
     'wiz-kind'(el) {
       wiz.kind = el.dataset.kind;
       // Teaching times are separate from rostered finishes, so don't carry the last rostered finish over.

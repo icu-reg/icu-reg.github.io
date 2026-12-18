@@ -13,6 +13,9 @@
   const WEEK_HOURS = 43; // registrar hourly rate for overtime = weekly rate / 43
   const money = (n) => '$' + n.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+  // Inside the Overtime app (overtime/oncall/), details come from Overtime and its Main menu is one tap away.
+  const EMBED = window.ONCALL_EMBED === true;
+
   // ---------- state ----------
   let state = load();
   let route = { tab: 'home', shiftId: null };
@@ -151,7 +154,10 @@
       else b.removeAttribute('aria-current');
     });
 
-    if (route.tab === 'home') { $('#title').textContent = 'On-Call Log'; view.innerHTML = homeView(); startTicker(); }
+    // In the Overtime app, Back on the main on-call screens returns to its Main menu.
+    if (EMBED && !inShift) { $('#back').hidden = false; $('#back').textContent = '‹ Menu'; }
+    else $('#back').textContent = '‹ Back';
+    if (route.tab === 'home') { $('#title').textContent = EMBED ? 'On call' : 'On-Call Log'; view.innerHTML = homeView(); startTicker(); }
     else if (inShift) { $('#title').textContent = 'On-call period'; view.innerHTML = shiftView(route.shiftId); }
     else if (route.tab === 'history') { $('#title').textContent = 'History'; view.innerHTML = historyView(); }
     else { $('#title').textContent = 'My details'; view.innerHTML = settingsView(); }
@@ -179,7 +185,7 @@
   }
 
   // ---------- install & share ----------
-  const APP_URL = new URL('./', location.href).href;
+  const APP_URL = new URL(EMBED ? '../' : './', location.href).href;
   const SHARE_ICON = '<svg class="inline-ico" viewBox="0 0 24 24" aria-label="Share"><path d="M12 3v12M8 6.5 12 3l4 3.500M6 10.500H5a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8.500a1 1 0 0 0-1-1h-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   let installPrompt = null;
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; if (route.tab === 'home') render(); });
@@ -220,7 +226,7 @@
     const s = activeShift();
     const standalone = window.navigator.standalone === true ||
       window.matchMedia('(display-mode: standalone)').matches;
-    const tip = standalone || state.settings.hideInstall ? '' : installCard();
+    const tip = EMBED || standalone || state.settings.hideInstall ? '' : installCard();
 
     if (!s) {
       const last = sortedShifts()[0];
@@ -457,7 +463,7 @@
       const f = (key, label, extra = '') => `<label class="field"><span>${label}</span>
         <input data-setting="${key}" value="${esc(st[key])}" autocomplete="off" ${extra}></label>`;
       return `<div class="welcome">
-        <img src="icons/icon-180.png" alt="" class="welcome-icon">
+        ${EMBED ? '' : '<img src="icons/icon-180.png" alt="" class="welcome-icon">'}
         <h2>Welcome to On-Call Log</h2>
         <p class="muted">A minute of setup, then your claim forms fill themselves in. Everything stays on this phone.</p>
         ${dots}
@@ -959,7 +965,10 @@
     },
     'shift-pdf'(el) { const s = state.shifts.find((x) => x.id === el.dataset.id); if (s) makePdf([s]); },
     'range-pdf'() { rangeForm(); },
-    back() { route.shiftId = null; render(); },
+    back() {
+      if (EMBED && !route.shiftId) { location.href = '../'; return; }
+      route.shiftId = null; render();
+    },
     'sheet-cancel'() { closeSheet(); },
     'hide-install'() { state.settings.hideInstall = true; save(); render(); },
     async install() {
@@ -969,7 +978,9 @@
       installPrompt = null; render();
     },
     async 'share-app'() {
-      const data = { title: 'On-Call Log', text: 'On-Call Log — log on-call recalls and make the claim form. Open in Safari, then Share → Add to Home Screen.', url: APP_URL };
+      const data = EMBED
+        ? { title: 'Overtime Claims', text: 'Overtime Claims — log overtime and on-call recalls and make the claim forms. Open in Safari, then Share → Add to Home Screen.', url: APP_URL }
+        : { title: 'On-Call Log', text: 'On-Call Log — log on-call recalls and make the claim form. Open in Safari, then Share → Add to Home Screen.', url: APP_URL };
       if (navigator.share) {
         try { await navigator.share(data); return; } catch (e) { if (e.name === 'AbortError') return; }
       }
@@ -1009,8 +1020,31 @@
 
   // ---------- boot ----------
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  // Inside Overtime, its own service worker already covers these pages.
+  if (!EMBED && 'serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  // Inside Overtime: name, employee number, signature and registrar year come from its setup.
+  if (EMBED) {
+    try {
+      const ot = (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {};
+      const st = state.settings;
+      ['name', 'employeeId', 'signature'].forEach((k) => { if (ot[k] && !st[k]) st[k] = ot[k]; });
+      const yr = /^reg(\d)$/.exec(ot.level || '');
+      if (yr && !st.year) st.year = yr[1];
+      if (!st.form) st.form = 'alfred';
+      if (!st.position && yr) st.position = 'Registrar';
+      if (ot.onboarded || st.name) st.onboarded = true;
+      save();
+    } catch {}
+    // "Start on-call shift" on the Main menu starts the period straight away.
+    if (new URLSearchParams(location.search).get('start') === '1') {
+      if (state.settings.onboarded && !activeShift()) {
+        state.shifts.push({ id: uid(), start: new Date().toISOString(), end: null }); save();
+        setTimeout(() => toast('On-call started'), 50);
+      }
+      history.replaceState(null, '', location.pathname);
+    }
   }
   // People who already use the app skip the first-run setup.
   if (!state.settings.onboarded && ((state.settings.name || '').trim() || state.shifts.length)) { state.settings.onboarded = true; save(); }
