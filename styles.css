@@ -320,3 +320,8 @@ dialog#sheet, #sheet-form { max-height: calc(100dvh - env(safe-area-inset-top) -
 #travel-group .mini input { width: 100%; min-width: 0; }
 .cf-field[hidden], .opt-grid[hidden], .chip[hidden] { display: none; }
 .sent-tag { color: var(--accent); font-weight: 600; font-size: 14px; margin: 0 0 10px; }
+.earn-now { margin: 4px 0 14px; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+.earn-now span { display: block; font-size: 13px; font-weight: 600; }
+.earn-now b { display: block; font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.earn-now small { display: block; font-size: 12px; font-weight: 600; opacity: .85; }
+.card > .payline:first-child { border-top: 0; padding-top: 0; }

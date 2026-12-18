@@ -277,20 +277,58 @@
         <div class="list"><button class="row" data-act="open-shift" data-id="${esc(last.id)}">
           <span class="body"><span class="line1">${esc(shiftRange(last))}</span>
           <span class="line2">${shiftCalls(last.id).length} call(s) · tap to review or make the PDF</span></span>
-          <span class="chev" aria-hidden="true">›</span></button></div>` : ''}`;
+          <span class="chev" aria-hidden="true">›</span></button></div>` : ''}
+        ${earningsCard()}`;
     }
 
     const calls = shiftCalls(s.id);
+    const p = payFor(calls, s);
     return `${tip}
       <section class="card status on">
         <span class="pill">ON CALL</span>
         <p class="big">Since ${esc(fmtDateTime(s.start))}</p>
         <p class="sub" id="elapsed"></p>
+        ${p.rate ? `<div class="earn-now"><span>Earned this on-call</span><b>${money(p.total)}</b>
+          <small>${[p.remotePay ? `calls ${money(p.remotePay)}` : '', p.physPay ? `went in ${money(p.physPay)}` : '', p.carPay ? `car ${money(p.carPay)}` : '', `allowance ${money(p.allowance)}`].filter(Boolean).join(' · ')}</small></div>` : ''}
         <button class="btn primary huge" data-act="new-call" data-shift="${esc(s.id)}">+ Log a call</button>
         <button class="btn outline" data-act="end-shift">End on-call</button>
       </section>
       <h2 class="section-title">Calls this period</h2>
-      ${callList([...calls].reverse(), 'No calls yet.')}`;
+      ${callList([...calls].reverse(), 'No calls yet.')}
+      ${earningsCard()}`;
+  }
+
+  // Running totals of on-call pay: by pay fortnight (an on-call counts in the fortnight it started)
+  // and for the clinical year from 1 February.
+  function fortnightStart(d) {
+    const anchor = new Date(2026, 10, 16), x = new Date(d); x.setHours(12, 0, 0, 0);
+    const k = Math.floor(Math.round((x - anchor) / 864e5) / 14);
+    const st = new Date(anchor); st.setDate(st.getDate() + k * 14); st.setHours(0, 0, 0, 0);
+    return st;
+  }
+  function earnedBetween(a, b) {
+    const list = state.shifts.filter((s) => { const t = new Date(s.start); return t >= a && t < b; });
+    return { total: list.reduce((t, s) => t + payFor(shiftCalls(s.id), s).total, 0), count: list.length };
+  }
+  function earningsCard() {
+    if (!hourlyRate() || !state.shifts.length) return '';
+    const now = new Date();
+    const start = fortnightStart(now);
+    const end = new Date(start); end.setDate(end.getDate() + 14);
+    const prev = new Date(start); prev.setDate(prev.getDate() - 14);
+    const lastDay = (d) => { const x = new Date(d); x.setDate(x.getDate() - 1); return x; };
+    const day = (d) => d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+    const cy = now.getMonth() >= 1 ? now.getFullYear() : now.getFullYear() - 1;
+    const cyStart = new Date(cy, 1, 1);
+    const far = new Date(8.64e15);
+    const row = (label, detail, e) => `<div class="payline"><span><b>${label}</b><small>${detail}${e.count ? ` · ${e.count} on-call${e.count === 1 ? '' : 's'}` : ''}</small></span><span>${money(e.total)}</span></div>`;
+    return `<h2 class="section-title">On-call earnings</h2>
+      <section class="card">
+        ${row('This pay period', `${day(start)} – ${day(lastDay(end))}`, earnedBetween(start, far))}
+        ${row('Last pay period', `${day(prev)} – ${day(lastDay(start))}`, earnedBetween(prev, start))}
+        ${row(`${cy} clinical year`, 'Since 1 Feb', earnedBetween(cyStart, far))}
+        <p class="muted small" style="margin-top:8px">Estimates before tax, including allowances.</p>
+      </section>`;
   }
 
   function startTicker() {
@@ -313,7 +351,8 @@
     if (!shifts.length) {
       return `<div class="list"><div class="empty">Nothing here yet. On-call periods appear here once you start one.</div></div>`;
     }
-    return `<button class="btn soft" data-act="range-pdf">Recall form for a date range</button>
+    return `${earningsCard()}
+      <button class="btn soft" data-act="range-pdf">Recall form for a date range</button>
       <h2 class="section-title">On-call periods</h2>
       <div class="list">${shifts.map((s) => {
         const n = shiftCalls(s.id).length;
@@ -857,6 +896,7 @@
         <h2 class="wiz-q" style="text-align:center">Call logged</h2>
         <p class="center muted">${esc(fmtDateTime(c.time))}${c.type === 'phone' && c.duration ? ` · ${c.duration} min` : ''}${c.from ? ` · ${esc(c.from)}` : ''}${c.urn ? ` · URN ${esc(c.urn)}` : ''}</p>
         ${line}
+        ${hourlyRate() ? (() => { const sh = state.shifts.find((x) => x.id === c.shiftId); const t = sh ? payFor(shiftCalls(sh.id), sh).total : 0; return `<p class="center" style="margin:6px 0 2px">Earned this on-call so far: <b>${money(t)}</b></p>`; })() : ''}
         <p class="center"><button class="link small" data-act="cw-undo">Undo — remove this call</button></p>
         ${foot(`<button class="btn primary huge" data-act="cw-again">Log another call</button>
           <button class="btn soft" data-act="cw-done">Done</button>`)}
