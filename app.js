@@ -580,12 +580,26 @@
   const FROM_PRESETS = ['HMO (Ward)', 'Reg (ED)', 'Patient (Switch)', 'ICU', 'External hospital'];
   let formCallId = null;
   const DUR_CHOICES = [5, 10, 15, 20];
+  // The date and time someone left home: within an ended on-call period, or the most recent such time.
+  function homeTime(hhmm, shift) {
+    const [h, m] = hhmm.split(':').map(Number);
+    if (shift && shift.end) {
+      const d = new Date(shift.start); d.setHours(h, m, 0, 0);
+      if (d < new Date(new Date(shift.start).getTime() - HOUR)) d.setDate(d.getDate() + 1);
+      return d.toISOString();
+    }
+    const d = new Date(); d.setHours(h, m, 0, 0);
+    if (d.getTime() > Date.now() + 5 * 60000) d.setDate(d.getDate() - 1);
+    return d.toISOString();
+  }
   // Travel for the form's "Travel time & distance" column.
   const travelText = (c) => {
     if (!('kmTo' in c)) return c.travel || '';
     const km = (Number(c.kmTo) || 0) + (Number(c.kmFrom) || 0);
-    const tm = travelMinsOf(c);
-    return [tm ? `${tm} min` : '', km ? `${km} km` : '', c.kmTo !== '' && c.kmFrom !== '' && km ? `(${c.kmTo} + ${c.kmFrom})` : '']
+    // Recalls logged with only home times: the form's start and finish are home to home.
+    const homeOnly = c.leftHome && c.backHome && spanMins(c.leftHome, c.backHome) === Number(c.duration);
+    const tm = homeOnly ? 0 : travelMinsOf(c);
+    return [homeOnly ? 'Times are home to home' : '', tm ? `${tm} min` : '', km ? `${km} km` : '', c.kmTo !== '' && c.kmFrom !== '' && km ? `(${c.kmTo} + ${c.kmFrom})` : '']
       .filter(Boolean).join(', ').replace(', (', ' (');
   };
 
@@ -622,19 +636,19 @@
           <div class="scroller">${froms.map((v) => chip('from', v)).join('')}</div>
         </div>
       </div>
-      <div class="cf-field"><span>Started</span>
+      <div class="cf-field" id="start-group"><span>Started</span>
         <div class="opt-grid" id="time-chips">
           ${[[0, 'Now'], [5, '5 mins ago'], [10, '10 mins ago'], [15, '15 mins ago']].map(([m, label]) => `<button type="button" class="chip ${ago === m ? 'on' : ''}" data-act="time-ago" data-min="${m}">${label}</button>`).join('')}
         </div>
         <button type="button" class="chip manual-opt ${ago === null ? 'on' : ''}" data-act="time-manual">Manual</button>
         <input type="datetime-local" name="time" id="time-input" value="${toInput(c.time)}" data-ago="${ago ?? ''}" ${ago === null ? '' : 'hidden'} required aria-label="Start time">
       </div>
-      <div class="cf-field"><span><b id="dur-label">Duration of call</b> <em id="finish-label"></em></span>
+      <div class="cf-field" id="dur-group"><span><b id="dur-label">Duration of call</b> <em id="finish-label"></em></span>
         <div class="opt-grid" id="dur-chips">${DUR_CHOICES.map((m) => `<button type="button" class="chip" data-act="dur-pick" data-min="${m}">${m} mins</button>`).join('')}</div>
         <button type="button" class="chip manual-opt ${durManual ? 'on' : ''}" id="dur-manual" data-act="dur-manual">Manual</button>
         <input name="duration" id="dur-input" class="minutes-wide" value="${esc(c.duration)}" data-manual="${durManual ? '1' : ''}" inputmode="numeric" pattern="[0-9]*" placeholder="Minutes" aria-label="Minutes" ${durManual ? '' : 'hidden'}>
       </div>
-      <div class="cf-field" id="travel-group"><span>Travel (paid from leaving home to getting back)</span>
+      <div class="cf-field" id="travel-group"><span>Paid from leaving home to getting back</span>
         <div class="two">
           <label class="mini"><small>Left home</small><input type="time" name="leftHome" value="${esc(c.leftHome || '')}" aria-label="Time you left home"></label>
           <label class="mini"><small>Got back home</small><input type="time" name="backHome" value="${esc(c.backHome || '')}" aria-label="Time you got back home"></label>
@@ -656,7 +670,11 @@
     openSheet(isNew ? 'Log a call' : 'Edit call', html, (d) => {
       // A quick choice ("5 mins ago") counts from when Save is tapped.
       const agoSel = $('#time-input')?.dataset.ago;
-      const time = agoSel !== '' && agoSel != null ? new Date(Date.now() - Number(agoSel) * 60000).toISOString() : fromInput(d.time);
+      const physical = d.type === 'recall';
+      // Physical recalls are logged from leaving home to getting back; that span is the time claimed.
+      if (physical && (!d.leftHome || !d.backHome)) { toast('Enter when you left home and got back'); return false; }
+      const time = physical ? homeTime(d.leftHome, shift)
+        : agoSel !== '' && agoSel != null ? new Date(Date.now() - Number(agoSel) * 60000).toISOString() : fromInput(d.time);
       if (!time) { toast('Please enter the time of the call'); return false; }
       const num = (v) => { const n = parseFloat(String(v || '').replace(',', '.')); return n >= 0 ? Math.round(n * 10) / 10 : ''; };
       const fields = {
@@ -671,7 +689,7 @@
         type: TYPES[d.type] ? d.type : 'phone',
         from: d.from.trim(),
         reason: d.reason.trim(),
-        duration: d.duration.trim() ? Math.max(0, parseInt(d.duration, 10) || 0) : '',
+        duration: physical ? spanMins(d.leftHome, d.backHome) : d.duration.trim() ? Math.max(0, parseInt(d.duration, 10) || 0) : '',
         notes: d.notes.trim(),
       };
       if (isNew) state.calls.push({ id: uid(), shiftId, ...fields });
@@ -691,6 +709,8 @@
     const start = new Date(d.time);
     const physical = d.type === 'recall';
     $('#travel-group').hidden = !physical;
+    $('#start-group').hidden = physical;
+    $('#dur-group').hidden = physical;
     // Physical recalls are typed in (time on site); remote calls have quick choices.
     const durIn = $('#dur-input');
     const manual = physical || durIn.dataset.manual === '1';
