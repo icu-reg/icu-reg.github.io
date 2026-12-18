@@ -306,3 +306,17 @@ body.welcoming .tabbar { display: none; }
 /* Let the sheet use almost the whole screen height */
 dialog#sheet, #sheet-form { max-height: calc(100dvh - env(safe-area-inset-top) - 12px); }
 .cf .seg span { white-space: nowrap; }
+
+/* Call sheet: quick choices in a grid with a Manual option underneath. */
+.opt-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.opt-grid .chip { padding: 8px 4px; font-size: 14px; white-space: nowrap; }
+.chip.manual-opt { display: block; width: 100%; margin-top: 6px; background: transparent; border: 1.5px dashed var(--line); color: var(--accent); }
+.chip.manual-opt.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.cf-field input.minutes-wide, .cf-field #time-input { display: block; width: 100%; margin-top: 6px; }
+.cf-field input[hidden] { display: none; }
+#travel-group .two { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 6px; }
+#travel-group .mini { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+#travel-group .mini small { color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#travel-group .mini input { width: 100%; min-width: 0; }
+.cf-field[hidden], .opt-grid[hidden], .chip[hidden] { display: none; }
+.sent-tag { color: var(--accent); font-weight: 600; font-size: 14px; margin: 0 0 10px; }

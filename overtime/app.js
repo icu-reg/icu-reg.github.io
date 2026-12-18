@@ -367,11 +367,11 @@
         ${dueBanners()}
         <div class="choices">
           <button class="choice home-choice main-choice" data-act="wiz-begin"><b>Log overtime</b></button>
-          ${onCallNow()
+          ${!isRegistrar() ? '' : onCallNow()
             ? '<button class="choice home-choice main-choice oncall-now" data-act="open-oncall"><b>On call now — log a call</b></button>'
             : '<button class="choice home-choice main-choice" data-act="open-oncall" data-start="1"><b>Start on-call shift</b></button>'}
           <button class="choice home-choice main-choice" data-act="send-all"><b>Create overtime claim form</b></button>
-          ${onCallNow() ? '' : '<p class="center"><button class="link small" data-act="open-oncall">On-call history and recall forms</button></p>'}
+          ${!isRegistrar() || onCallNow() ? '' : '<p class="center"><button class="link small" data-act="open-oncall">On-call history and recall forms</button></p>'}
         </div>
         ${u.length ? `<h2 class="section-title">Ready to send <span class="muted">· tap to edit</span></h2>
           <div class="list">${u.map((e) => entryRow(e)).join('')}</div>` : ''}
@@ -916,7 +916,8 @@
     </div>`;
   }
   function finishWelcome() {
-    state.settings.onboarded = true; save();
+    // Someone setting up after 1 Feb has just chosen their level, so skip this year's welcome.
+    state.settings.onboarded = true; state.settings.yearGreeted = clinicalYear(); save();
     route = { tab: 'log' }; wiz = null; render(); scrollTop();
   }
   // Someone who already uses On-Call Log in this browser gets their details filled in for them.
@@ -1597,10 +1598,110 @@
   }
   window.addEventListener('resize', measureTabbar);
 
+  // ---------- new clinical year (1 February) ----------
+  // Once a year, from 1 Feb, a welcome with fireworks asks people to update their classification.
+  const clinicalYear = (d = new Date()) => (d.getMonth() >= 1 ? d.getFullYear() : d.getFullYear() - 1);
+  const FIRST_GREETED_YEAR = 2027;
+  function maybeNewYear() {
+    const cy = clinicalYear();
+    if (!state.settings.onboarded || cy < FIRST_GREETED_YEAR || (state.settings.yearGreeted || 0) >= cy || $('#newyear')) return;
+    showNewYear(cy);
+  }
+  function showNewYear(cy) {
+    const box = document.createElement('div');
+    box.id = 'newyear'; box.className = 'newyear';
+    box.innerHTML = '<canvas class="fireworks" aria-hidden="true"></canvas><div class="newyear-card" role="dialog" aria-modal="true" aria-labelledby="ny-title"></div>';
+    document.body.appendChild(box);
+    const card = box.querySelector('.newyear-card');
+    let stop = () => {};
+    const done = (msg) => {
+      state.settings.yearGreeted = cy; save(); stop(); box.remove(); render();
+      if (msg) toast(msg);
+    };
+    const welcome = () => {
+      const cur = level(state.settings.level);
+      card.innerHTML = `<div class="ny-emoji" aria-hidden="true">🎆</div>
+        <h2 id="ny-title">Welcome to the ${cy} clinical year</h2>
+        <p class="muted">New year, new classification? Update it so your pay estimates are right.</p>
+        <button class="btn primary huge" data-ny="update">Update my classification</button>
+        <button class="btn outline" data-ny="keep">${cur ? `Keep ${esc(cur[1])}` : 'Not now'}</button>`;
+    };
+    const pick = () => {
+      card.innerHTML = `<h2 id="ny-title">Your classification for ${cy}</h2>
+        <p class="muted small">This can be found on your payslip in the top left corner.</p>
+        <div class="list">${LEVELS.map(([id, name, , , code]) => `<button class="row" data-ny="pick" data-level="${id}">
+          <span class="body"><span class="line1">${esc(name)}</span><span class="line2">${code}</span></span>
+          <span class="chev" aria-hidden="true">${state.settings.level === id ? '✓' : '›'}</span></button>`).join('')}</div>
+        <button class="btn outline" data-ny="back">‹ Back</button>`;
+      card.scrollTop = 0;
+    };
+    card.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ny]');
+      if (!b) return;
+      if (b.dataset.ny === 'update') pick();
+      else if (b.dataset.ny === 'back') welcome();
+      else if (b.dataset.ny === 'keep') done();
+      else if (b.dataset.ny === 'pick') { state.settings.level = b.dataset.level; done(`Classification updated: ${level(b.dataset.level)[1]}`); }
+    });
+    welcome();
+    stop = fireworks(box.querySelector('canvas'));
+  }
+  // Rockets rise and burst until the welcome is closed. Skipped for people who turn off motion.
+  function fireworks(canvas) {
+    if (!canvas.getContext || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+    const ctx = canvas.getContext('2d');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let w = 0, h = 0, raf = 0, last = -1e9;
+    const size = () => {
+      w = canvas.clientWidth; h = canvas.clientHeight;
+      canvas.width = w * dpr; canvas.height = h * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    size(); window.addEventListener('resize', size);
+    const COLORS = ['#ffd166', '#ef476f', '#06d6a0', '#4cc9f0', '#f78c6b', '#c77dff'];
+    const parts = [], rockets = [];
+    const burst = (x, y) => {
+      const col = COLORS[Math.floor(Math.random() * COLORS.length)];
+      const n = 70 + Math.floor(Math.random() * 40);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2, sp = 1.2 + Math.random() * 3.8;
+        parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, decay: 0.009 + Math.random() * 0.008, col: Math.random() < 0.15 ? '#fff' : col });
+      }
+    };
+    const frame = (t) => {
+      if (t - last > 520) {
+        rockets.push({ x: w * (0.12 + Math.random() * 0.76), y: h, vy: -(h * 0.012 + Math.random() * 2.5), ty: h * (0.08 + Math.random() * 0.32) });
+        last = t;
+      }
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = rockets.length - 1; i >= 0; i--) {
+        const r = rockets[i];
+        r.y += r.vy;
+        ctx.globalAlpha = 1; ctx.fillStyle = '#ffe8a3'; ctx.fillRect(r.x - 1.5, r.y, 3, 9);
+        if (r.y <= r.ty) { burst(r.x, r.y); rockets.splice(i, 1); }
+      }
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const p = parts[i];
+        p.x += p.vx; p.y += p.vy; p.vx *= 0.985; p.vy = p.vy * 0.985 + 0.045; p.life -= p.decay;
+        if (p.life <= 0) { parts.splice(i, 1); continue; }
+        ctx.globalAlpha = p.life; ctx.fillStyle = p.col;
+        ctx.beginPath(); ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', size); };
+  }
+  // An app left open overnight into 1 Feb shows it when next looked at.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) maybeNewYear(); });
+
   // ---------- boot ----------
   borrowOnCallDetails();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (!state.settings.onboarded && state.entries.length) { state.settings.onboarded = true; save(); }
   render();
+  maybeNewYear();
 })();

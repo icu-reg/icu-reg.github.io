@@ -160,7 +160,7 @@
     if (route.tab === 'home') { $('#title').textContent = EMBED ? 'On call' : 'On-Call Log'; view.innerHTML = homeView(); startTicker(); }
     else if (inShift) { $('#title').textContent = 'On-call period'; view.innerHTML = shiftView(route.shiftId); }
     else if (route.tab === 'history') { $('#title').textContent = 'History'; view.innerHTML = historyView(); }
-    else { $('#title').textContent = 'My details'; view.innerHTML = settingsView(); }
+    else { $('#title').textContent = EMBED ? 'On-call settings' : 'My details'; view.innerHTML = settingsView(); }
   }
 
   let paidCache = new Set();
@@ -237,6 +237,7 @@
           <p class="sub">Start an on-call period to begin logging calls.</p>
           <button class="btn primary huge" data-act="start-shift">Start on-call</button>
         </section>
+        ${EMBED && unsentShifts().length ? `<button class="btn soft" data-act="send-unsent">Create recall claim form · ${unsentShifts().length} on-call${unsentShifts().length === 1 ? '' : 's'} not sent</button>` : ''}
         ${last ? `<h2 class="section-title">Last on-call</h2>
         <div class="list"><button class="row" data-act="open-shift" data-id="${esc(last.id)}">
           <span class="body"><span class="line1">${esc(shiftRange(last))}</span>
@@ -284,7 +285,7 @@
         return `<button class="row" data-act="open-shift" data-id="${esc(s.id)}">
           <span class="body">
             <span class="line1">${esc(shiftRange(s))}${s.end ? '' : '<span class="badge">Active</span>'}</span>
-            <span class="line2">${n} call${n === 1 ? '' : 's'}${s.end ? ' · ' + fmtDur(new Date(s.end) - new Date(s.start)) : ''}</span>
+            <span class="line2">${n} call${n === 1 ? '' : 's'}${s.end ? ' · ' + fmtDur(new Date(s.end) - new Date(s.start)) : ''}${s.sentAt ? ' · ✓ sent' : ''}</span>
           </span><span class="chev" aria-hidden="true">›</span></button>`;
       }).join('')}</div>`;
   }
@@ -300,7 +301,8 @@
         <p class="muted">${calls.length} call${calls.length === 1 ? '' : 's'}${recalls ? ` · ${recalls} recall${recalls === 1 ? '' : 's'}` : ''}${
           s.end ? ' · ' + fmtDur(new Date(s.end) - new Date(s.start)) : ' · still active'}</p>
         <div style="margin-top:16px">
-          <button class="btn primary" data-act="shift-pdf" data-id="${esc(id)}">Create recall form (PDF)</button>
+          ${s.sentAt ? `<p class="sent-tag">✓ Recall form sent ${esc(fmtDate(s.sentAt))}${EMBED ? ` · <button class="link small" data-act="unsend-shift" data-id="${esc(id)}">Undo</button>` : ''}</p>` : ''}
+          <button class="btn primary" data-act="shift-pdf" data-id="${esc(id)}">${EMBED ? 'Create recall claim form' : 'Create recall form (PDF)'}</button>
           <div class="btn-row" style="margin-top:10px">
             <button class="btn soft" data-act="new-call" data-shift="${esc(id)}">+ Add call</button>
             <button class="btn outline" data-act="edit-shift" data-id="${esc(id)}">Edit times</button>
@@ -341,6 +343,22 @@
       <input data-setting="${key}" value="${esc(st[key])}" autocomplete="off" ${extra}></label>`;
     const sel = (key, label, opts) => `<label class="field"><span>${label}</span>
       <select data-setting="${key}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(st[key] ?? opts[0][0]) === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+    if (EMBED) {
+      return `<p class="muted small" style="margin:0 4px 14px">Your name, employee number, level and signature come from <b>My details</b> on the Main menu.</p>
+      ${sel('include', 'Remote calls to put on the form', [['paid', 'Paid calls only (one per hour)'], ['all', 'All calls']])}
+      ${sel('cylinders', 'Car (for travel claims)', [['', 'Not set'], ['4', '4 cylinder'], ['6', '6 cylinder']])}
+      ${sel('multiplier', 'Overtime rate for remote recall', [['1.5', 'Time and a half (1.5×)'], ['2', 'Double time (2×)']])}
+      ${f('customRate', 'Your own hourly rate (optional)', 'inputmode="decimal" placeholder="e.g. 63.33"')}
+      <p class="muted small" style="margin:-6px 4px 14px">${st.year ? `Registrar Year ${esc(st.year)}${st.year === '6' ? '+' : ''} · ${money(hourlyRate())}/h` : 'Set your level in My details on the Main menu.'}</p>
+      <h2 class="section-title">Backup of on-call data</h2>
+      <div class="card">
+        <p class="small muted" style="margin-bottom:12px">Moving from the separate On-Call Log app? Save a backup there, then restore it here.</p>
+        <button class="btn soft" data-act="backup">Save a backup file</button>
+        <button class="btn outline" data-act="restore">Restore from a backup file</button>
+        <input type="file" id="restore-file" accept="application/json,.json" hidden>
+      </div>
+      <p class="muted small center" style="margin-top:18px">Contains patient identifiers — keep this phone passcode-locked.</p>`;
+    }
     return `<p class="muted small" style="margin:0 4px 14px">These details are printed on the recall claim form.</p>
       ${f('name', 'Full name', 'autocapitalize="words"')}
       ${f('position', 'Position', 'placeholder="e.g. Registrar" autocapitalize="words"')}
@@ -385,9 +403,11 @@
     $('#sheet-title').textContent = title;
     $('#sheet-body').innerHTML = html;
     $('#sheet-save').textContent = saveLabel;
+    $('#sheet-save').style.visibility = '';
     sheetSubmit = onSubmit;
     const dlg = $('#sheet');
-    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+    // One sheet can lead straight into the next (e.g. unit, then sending), so reuse it if open.
+    if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); }
     $('#sheet-body').scrollTop = 0;
   }
   function closeSheet() {
@@ -531,6 +551,14 @@
 
   const FROM_PRESETS = ['HMO (Ward)', 'Reg (ED)', 'Patient (Switch)', 'ICU', 'External hospital'];
   let formCallId = null;
+  const DUR_CHOICES = [5, 10, 15, 20];
+  // Travel for the form's "Travel time & distance" column.
+  const travelText = (c) => {
+    if (!('kmTo' in c)) return c.travel || '';
+    const km = (Number(c.kmTo) || 0) + (Number(c.kmFrom) || 0);
+    return [c.travelMins ? `${c.travelMins} min` : '', km ? `${km} km` : '', c.kmTo !== '' && c.kmFrom !== '' && km ? `(${c.kmTo} + ${c.kmFrom})` : '']
+      .filter(Boolean).join(', ').replace(', (', ' (');
+  };
 
   function callForm(shiftId, call) {
     const isNew = !call;
@@ -539,6 +567,12 @@
     // Adding to a finished period: default the time to that period, not to "now".
     if (isNew && shift && shift.end) c.time = shift.start;
     formCallId = isNew ? '__new' : c.id;
+    // New calls in a running period start on "Now"; others show the exact time to edit.
+    const ago = isNew && !(shift && shift.end) ? 0 : null;
+    const durManual = c.duration !== '' && c.duration != null && !DUR_CHOICES.includes(Number(c.duration));
+    // Physical recalls: distances to and from work, remembered from the last one.
+    const lastPhys = [...state.calls].filter((x) => x.type === 'recall').sort((a, b) => b.time.localeCompare(a.time))[0] || {};
+    const kmTo = c.kmTo ?? (isNew ? (lastPhys.kmTo ?? '') : ''), kmFrom = c.kmFrom ?? (isNew ? (lastPhys.kmFrom ?? '') : '');
     const seen = new Set();
     const froms = [...recentFroms(), ...FROM_PRESETS].filter((v) => !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase())).slice(0, 7);
     const chip = (target, value, label) => `<button type="button" class="chip" data-act="chip" data-target="${target}" data-value="${esc(value)}">${esc(label ?? value)}</button>`;
@@ -560,21 +594,22 @@
         </div>
       </div>
       <div class="cf-field"><span>Started</span>
-        <div class="cf-line">
-          <input type="datetime-local" name="time" value="${toInput(c.time)}" required aria-label="Start time">
-          <div class="scroller">
-            <button type="button" class="chip" data-act="time-adj" data-min="now">Now</button>
-            <button type="button" class="chip" data-act="time-adj" data-min="-5">−5m</button>
-            <button type="button" class="chip" data-act="time-adj" data-min="-15">−15m</button>
-            <button type="button" class="chip" data-act="time-adj" data-min="-30">−30m</button>
-          </div>
+        <div class="opt-grid" id="time-chips">
+          ${[[0, 'Now'], [5, '5 mins ago'], [10, '10 mins ago'], [15, '15 mins ago']].map(([m, label]) => `<button type="button" class="chip ${ago === m ? 'on' : ''}" data-act="time-ago" data-min="${m}">${label}</button>`).join('')}
         </div>
+        <button type="button" class="chip manual-opt ${ago === null ? 'on' : ''}" data-act="time-manual">Manual</button>
+        <input type="datetime-local" name="time" id="time-input" value="${toInput(c.time)}" data-ago="${ago ?? ''}" ${ago === null ? '' : 'hidden'} required aria-label="Start time">
       </div>
-      <div class="cf-field"><span><b id="dur-label">Minutes spent</b> <em id="finish-label"></em></span>
-        <div class="cf-line">
-          <div class="scroller" id="dur-chips">${[5, 10, 15, 30, 60].map((m) => chip('duration', String(m), String(m))).join('')}</div>
-          <input name="duration" class="minutes" value="${esc(c.duration)}" inputmode="numeric" pattern="[0-9]*" placeholder="min" aria-label="Minutes spent">
-          <input name="travel" id="travel-group" class="travel" value="${esc(c.travel)}" autocomplete="off" placeholder="Travel: 40 min, 28 km" aria-label="Travel time and distance">
+      <div class="cf-field"><span><b id="dur-label">Duration of call</b> <em id="finish-label"></em></span>
+        <div class="opt-grid" id="dur-chips">${DUR_CHOICES.map((m) => `<button type="button" class="chip" data-act="dur-pick" data-min="${m}">${m} mins</button>`).join('')}</div>
+        <button type="button" class="chip manual-opt ${durManual ? 'on' : ''}" id="dur-manual" data-act="dur-manual">Manual</button>
+        <input name="duration" id="dur-input" class="minutes-wide" value="${esc(c.duration)}" data-manual="${durManual ? '1' : ''}" inputmode="numeric" pattern="[0-9]*" placeholder="Minutes" aria-label="Minutes" ${durManual ? '' : 'hidden'}>
+      </div>
+      <div class="cf-field" id="travel-group"><span>Travel distance (km)</span>
+        <div class="two">
+          <label class="mini"><small>To work</small><input name="kmTo" value="${esc(kmTo)}" inputmode="decimal" placeholder="km" aria-label="Distance to work in km"></label>
+          <label class="mini"><small>Back home</small><input name="kmFrom" value="${esc(kmFrom)}" inputmode="decimal" placeholder="km" aria-label="Distance back home in km"></label>
+          <label class="mini"><small>Travel time (both ways)</small><input name="travelMins" value="${esc(c.travelMins ?? '')}" inputmode="numeric" placeholder="mins" aria-label="Travel time in minutes"></label>
         </div>
       </div>
       <details class="more" ${c.reason || c.notes ? 'open' : ''}>
@@ -588,13 +623,19 @@
     </div>`;
 
     openSheet(isNew ? 'Log a call' : 'Edit call', html, (d) => {
-      const time = fromInput(d.time);
+      // A quick choice ("5 mins ago") counts from when Save is tapped.
+      const agoSel = $('#time-input')?.dataset.ago;
+      const time = agoSel !== '' && agoSel != null ? new Date(Date.now() - Number(agoSel) * 60000).toISOString() : fromInput(d.time);
       if (!time) { toast('Please enter the time of the call'); return false; }
+      const num = (v) => { const n = parseFloat(String(v || '').replace(',', '.')); return n >= 0 ? Math.round(n * 10) / 10 : ''; };
       const fields = {
         time,
         urn: d.urn.trim().toUpperCase(),
         patient: d.patient.trim().toUpperCase(),
-        travel: d.type === 'recall' ? d.travel.trim() : '',
+        travel: d.type === 'recall' ? (call && !('kmTo' in call) ? call.travel || '' : '') : '',
+        kmTo: d.type === 'recall' ? num(d.kmTo) : '',
+        kmFrom: d.type === 'recall' ? num(d.kmFrom) : '',
+        travelMins: d.type === 'recall' ? num(d.travelMins) : '',
         type: TYPES[d.type] ? d.type : 'phone',
         from: d.from.trim(),
         reason: d.reason.trim(),
@@ -618,8 +659,15 @@
     const start = new Date(d.time);
     const physical = d.type === 'recall';
     $('#travel-group').hidden = !physical;
+    // Physical recalls are typed in (time on site); remote calls have quick choices.
+    const durIn = $('#dur-input');
+    const manual = physical || durIn.dataset.manual === '1';
     $('#dur-chips').hidden = physical;
-    $('#dur-label').textContent = physical ? 'Minutes on site · travel' : 'Minutes spent';
+    $('#dur-manual').hidden = physical;
+    durIn.hidden = !manual;
+    $('#dur-manual').classList.toggle('on', !physical && manual);
+    $('#dur-chips').querySelectorAll('.chip').forEach((b) => b.classList.toggle('on', !manual && durIn.value === b.dataset.min));
+    $('#dur-label').textContent = physical ? 'Minutes on site (not including travel)' : 'Duration of call';
 
     const mins = parseInt(d.duration, 10) || 0;
     $('#finish-label').textContent = mins && !isNaN(start) ? `· finishes ${fmtTime(start.getTime() + mins * 60000)}` : '';
@@ -681,6 +729,7 @@
       const shifts = state.shifts.filter((s) => { const t = new Date(s.start); return t >= a && t <= b; });
       if (!shifts.length) { toast('No on-call periods in that range'); return false; }
       makePdf(shifts);
+      if (EMBED) return false; // the sheet now shows the sending steps
     }, 'Create');
   }
 
@@ -760,12 +809,12 @@
     const first = shifts[0], last = shifts[shifts.length - 1];
     const who = (st.name || '').trim().replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
     const name = `Recall-Form${who ? '_' + who : ''}_${toDateInput(first.start)}${shifts.length > 1 ? '_to_' + toDateInput(last.start) : ''}.pdf`;
-    shareFile(doc.output('blob'), name, 'application/pdf');
+    return { blob: doc.output('blob'), name };
   }
 
   // ---------- PDF: Alfred Health Recall Claim Form ----------
   const ALFRED_ROWS = 11;
-  function makeAlfredPdf(shifts) {
+  function makeAlfredPdf(shifts, unit = '') {
     if (!window.jspdf) { toast('PDF tools did not load — reopen the app with signal once'); return; }
     shifts = [...shifts].sort((a, b) => a.start.localeCompare(b.start));
     const st = state.settings;
@@ -782,7 +831,7 @@
       const who = [c.urn ? 'URN ' + c.urn : '', c.patient].filter(Boolean).join(' - ');
       return [`${d.getDate()}/${d.getMonth() + 1}`, TYPES[c.type] || TYPES.phone, c.from || '',
         [who, c.reason].filter(Boolean).join('\n'), fmtTime(d), mins ? fmtTime(d.getTime() + mins * 60000) : '',
-        c.type === 'recall' ? (c.travel || '') : ''];
+        c.type === 'recall' ? travelText(c) : ''];
     });
     while (rows.length % ALFRED_ROWS) rows.push(['', '', '', '', '', '', '']);
 
@@ -835,7 +884,7 @@
       cell(M, y, a, 8, 'Name', { fill: true, bold: true }); cell(M + a, y, b, 8, st.name, { size: 11 });
       cell(M + a + b, y, c, 8, 'Employee #', { fill: true, bold: true }); cell(M + a + b + c, y, d, 8, st.employeeId, { size: 11 });
       y += 8;
-      cell(M, y, a, 8, 'Department', { fill: true, bold: true }); cell(M + a, y, b, 8, st.department, { size: 11 });
+      cell(M, y, a, 8, 'Department', { fill: true, bold: true }); cell(M + a, y, b, 8, unit || st.department, { size: 11 });
       cell(M + a + b, y, c, 8, 'Signature', { fill: true, bold: true }); cell(M + a + b + c, y, d, 8, '');
       drawSignature(doc, M + a + b + c + 1.5, y + 0.4, d - 3, 7.2);
       y += 8; bar(y, 6, 'SUPERVISING CONSULTANT / UNIT HEAD APPROVAL'); y += 6;
@@ -866,11 +915,132 @@
     const first = shifts[0], last = shifts[shifts.length - 1];
     const who = (st.name || '').trim().replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
     const name = `Recall-Claim${who ? '_' + who : ''}_${toDateInput(first.start)}${shifts.length > 1 ? '_to_' + toDateInput(last.start) : ''}.pdf`;
-    shareFile(doc.output('blob'), name, 'application/pdf');
+    return { blob: doc.output('blob'), name };
   }
 
+  function buildRecallPdf(shifts, unit) {
+    return state.settings.form === 'monash' ? makeMonashPdf(shifts) : makeAlfredPdf(shifts, unit);
+  }
+  // Inside Overtime the recall form goes through the same steps as an overtime claim.
   function makePdf(shifts) {
-    return state.settings.form === 'monash' ? makeMonashPdf(shifts) : makeAlfredPdf(shifts);
+    if (EMBED) { askRecallUnit(shifts); return; }
+    const out = buildRecallPdf(shifts);
+    if (out) shareFile(out.blob, out.name, 'application/pdf');
+  }
+
+  // ---------- sending (inside Overtime) ----------
+  const DEFAULT_TO = 'medicalrosters@alfred.org.au';
+  const otSettings = () => { try { return (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {}; } catch { return {}; } };
+  const recipient = () => (otSettings().emailTo || '').trim() || DEFAULT_TO;
+  // Pay fortnights (one ran 16–29 Nov 2026); claims are due 9am on the Monday after.
+  const PAY_ANCHOR = new Date(2026, 10, 16);
+  function claimDue(iso) {
+    const d = new Date(iso); d.setHours(12, 0, 0, 0);
+    const k = Math.floor(Math.round((d - PAY_ANCHOR) / 864e5) / 14);
+    const due = new Date(PAY_ANCHOR); due.setDate(due.getDate() + k * 14 + 14); due.setHours(9, 0, 0, 0);
+    return due;
+  }
+  const isLateShift = (s) => Date.now() > claimDue(s.start).getTime();
+  const dueText = (d) => `${d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })}, 9am`;
+  // Finished on-call periods with calls on them that haven't been sent yet.
+  const unsentShifts = () => state.shifts.filter((s) => s.end && !s.sentAt && shiftCalls(s.id).length)
+    .sort((a, b) => a.start.localeCompare(b.start));
+  let pendingSend = null;
+
+  function askRecallUnit(shifts) {
+    const st = state.settings;
+    const last = st.lastUnit || st.department || '';
+    const late = shifts.filter(isLateShift);
+    const recentUnits = (st.recentUnits || []).filter((x) => x !== last).slice(0, 3);
+    openSheet('Recall form', `
+      <label class="field"><span>What unit were you working in?</span>
+        <input name="unit" value="${esc(last)}" autocapitalize="words" autocomplete="off" placeholder="e.g. Respiratory" enterkeyhint="go"></label>
+      ${recentUnits.length ? `<div class="chips" style="margin-top:-4px">${recentUnits.map((x) => `<button type="button" class="chip" data-act="pick-unit" data-unit="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
+      ${late.length ? `<p class="note" style="margin:6px 0 10px">${late.length === shifts.length ? 'This on-call is' : `${late.length} of these on-calls are`} past the claim deadline (${esc(dueText(claimDue(late[0].start)))}).</p>
+        <label class="field"><span>Reason for late submission</span>
+          <textarea name="lateReason" rows="2" placeholder="e.g. On leave"></textarea></label>` : ''}
+      <button type="submit" class="btn primary huge" style="margin-top:8px">Continue</button>`, (d) => {
+      const unit = String(d.unit || '').trim();
+      if (!unit) { toast('Enter your unit'); $('#sheet-form [name=unit]')?.focus(); return false; }
+      const lateReason = late.length ? String(d.lateReason || '').trim() : '';
+      if (late.length && !lateReason) { toast('Add a reason for late submission'); $('#sheet-form [name=lateReason]')?.focus(); return false; }
+      st.lastUnit = unit;
+      st.recentUnits = [unit, ...(st.recentUnits || []).filter((x) => x !== unit)].slice(0, 4);
+      save();
+      openRecallSend(shifts, unit, lateReason);
+      return false;
+    }, 'Next');
+    $('#sheet-save').style.visibility = 'hidden';
+    if (!last) setTimeout(() => $('#sheet-form [name=unit]')?.focus(), 80);
+  }
+
+  function openRecallSend(shifts, unit, lateReason) {
+    const out = buildRecallPdf(shifts, unit);
+    if (!out) return;
+    const who = (state.settings.name || '').trim();
+    const sorted = [...shifts].sort((a, b) => a.start.localeCompare(b.start));
+    const day = (iso) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+    const a = day(sorted[0].start), b = day(sorted[sorted.length - 1].start);
+    const subject = `Recall claim – ${who || 'Doctor'} – ${a === b ? a : `${a} to ${b}`}`;
+    const body = lateReason
+      ? `Hello MWU - please see the attached recall claim form.\n\nReason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.\n\nMany thanks,\n${who}`
+      : `Hello MWU - please see the attached recall claim form,\n\nMany thanks,\n${who}`;
+    const filename = `${subject.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
+    const calls = sorted.reduce((n, s) => n + shiftCalls(s.id).length, 0);
+    const pay = sorted.reduce((t, s) => t + payFor(shiftCalls(s.id), s).total, 0);
+    pendingSend = { shifts: sorted, unit, lateReason, subject, body, filename, calls, pay, view: 'choose',
+      file: new File([out.blob], filename, { type: 'application/pdf' }) };
+    openSheet('Recall form', '', null);
+    $('#sheet-save').style.visibility = 'hidden';
+    renderRecallSend();
+  }
+
+  function renderRecallSend() {
+    const p = pendingSend, body = $('#sheet-body');
+    if (!p || !body) return;
+    const n = p.shifts.length;
+    const summary = `<p><b>${n} on-call${n === 1 ? '' : 's'}</b> · ${p.calls} call${p.calls === 1 ? '' : 's'}${hourlyRate() ? ` · ${money(p.pay)}` : ''}</p>`;
+    if (p.view === 'email') {
+      body.innerHTML = `${summary}
+        <button type="button" class="btn outline preview-btn" data-act="preview-recall">Preview the form</button>
+        <ol class="send-steps">
+          <li class="addr-step"><span class="n">1</span><div><b>Copy the email address</b></div>
+            <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button>
+            <span class="addr">${esc(recipient())}</span></li>
+          <li><span class="n">2</span><div><b>Open email</b></div>
+            <button type="button" class="btn primary" data-act="share-recall">Open</button></li>
+          <li><span class="n">3</span><div><b>Paste the address into “To”</b></div></li>
+          <li><span class="n">4</span><div><b>Send</b></div></li>
+        </ol>
+        <button type="button" class="link" data-act="send-view" data-view="choose">‹ Back</button>`;
+      return;
+    }
+    body.innerHTML = `${summary}
+      <div class="choices" style="margin-top:14px">
+        <button type="button" class="choice home-choice" data-act="send-view" data-view="email"><b>Email direct to MWU</b></button>
+        <button type="button" class="choice home-choice save-later" data-act="save-recall"><b>Save form to send later</b></button>
+      </div>`;
+  }
+
+  function askIfRecallSent(saved = false) {
+    if (!pendingSend) return;
+    const one = pendingSend.shifts.length === 1;
+    openSheet(saved ? 'Form saved' : 'Did it send?', saved
+      ? `<p style="margin-bottom:16px">Mark ${one ? 'this on-call' : 'these on-calls'} as claimed, so ${one ? 'it doesn’t' : 'they don’t'} go on your next form too?</p>
+        <button type="button" class="btn primary huge" data-act="mark-recall-sent">Yes, mark as claimed</button>
+        <button type="button" class="btn outline" data-act="sheet-cancel">No, keep for next time</button>`
+      : `<p style="margin-bottom:16px">Mark ${one ? 'this on-call' : 'these on-calls'} as sent?</p>
+        <button type="button" class="btn primary huge" data-act="mark-recall-sent">Yes, mark as sent</button>
+        <button type="button" class="btn outline" data-act="sheet-cancel">Not yet</button>`, null);
+    $('#sheet-save').style.visibility = 'hidden';
+  }
+  const copyText = (t) => { try { navigator.clipboard.writeText(t).catch(() => {}); return true; } catch { return false; } };
+  function downloadFile(blob, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name.replace(/[–—]/g, '-');
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
 
   async function shareFile(blob, name, type) {
@@ -918,6 +1088,51 @@
       route = { tab: 'history', shiftId: s.id }; render();
     },
     'new-call'(el) { callForm(el.dataset.shift, null); },
+    'send-unsent'() { const u = unsentShifts(); if (u.length) makePdf(u); },
+    'pick-unit'(el) { const i = $('#sheet-form [name=unit]'); if (i) i.value = el.dataset.unit; },
+    'send-view'(el) { if (pendingSend) { pendingSend.view = el.dataset.view; renderRecallSend(); } },
+    'copy-to'() {
+      const ok = copyText(recipient());
+      const b = $('#copy-btn'); if (ok && b) { b.textContent = 'Copied ✓'; b.classList.add('copied'); }
+      toast(ok ? 'Address copied' : recipient());
+    },
+    'preview-recall'() {
+      const p = pendingSend; if (!p) return;
+      const url = URL.createObjectURL(p.file);
+      if (!window.open(url, '_blank')) downloadFile(p.file, p.filename);
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    },
+    // Called straight from the tap so iOS allows the share sheet.
+    'share-recall'() {
+      const p = pendingSend; if (!p) return;
+      copyText(recipient());
+      const fallback = () => {
+        downloadFile(p.file, p.filename);
+        setTimeout(() => { location.href = `mailto:${encodeURIComponent(recipient())}?subject=${encodeURIComponent(p.subject)}&body=${encodeURIComponent(p.body + '\n\n(The recall form PDF has been saved to your downloads — please attach it.)')}`; }, 400);
+        setTimeout(() => askIfRecallSent(), 1200);
+      };
+      if (navigator.canShare && navigator.canShare({ files: [p.file] })) {
+        navigator.share({ files: [p.file], title: p.subject, text: p.body })
+          .then(() => askIfRecallSent()).catch((e) => { if (e && e.name !== 'AbortError') fallback(); });
+      } else fallback();
+    },
+    'save-recall'() {
+      const p = pendingSend; if (!p) return;
+      if (navigator.canShare && navigator.canShare({ files: [p.file] })) {
+        navigator.share({ files: [p.file], title: p.filename }).then(() => askIfRecallSent(true))
+          .catch((e) => { if (e && e.name !== 'AbortError') { downloadFile(p.file, p.filename); askIfRecallSent(true); } });
+      } else { downloadFile(p.file, p.filename); toast('PDF saved'); setTimeout(() => askIfRecallSent(true), 800); }
+    },
+    'mark-recall-sent'() {
+      if (!pendingSend) return;
+      const now = new Date().toISOString();
+      pendingSend.shifts.forEach((s) => { const x = state.shifts.find((y) => y.id === s.id); if (x) Object.assign(x, { sentAt: now, sentUnit: pendingSend.unit, lateReason: pendingSend.lateReason }); });
+      pendingSend = null; save(); closeSheet(); render(); toast('Marked as sent');
+    },
+    'unsend-shift'(el) {
+      const s = state.shifts.find((x) => x.id === el.dataset.id);
+      if (s) { s.sentAt = null; save(); render(); toast('Marked as not sent'); }
+    },
     'edit-call'(el) {
       const c = state.calls.find((x) => x.id === el.dataset.id);
       if (c) callForm(c.shiftId, c);
@@ -931,11 +1146,27 @@
       const i = $(`#sheet-form [name="${el.dataset.target}"]`);
       if (i) { i.value = el.dataset.value; refreshCallForm(); }
     },
-    'time-adj'(el) {
-      const i = $('#sheet-form [name="time"]');
+    'time-ago'(el) {
+      const i = $('#time-input');
       if (!i) return;
-      const base = el.dataset.min === 'now' ? Date.now() : Date.now() + Number(el.dataset.min) * 60000;
-      i.value = toInput(base); refreshCallForm();
+      i.dataset.ago = el.dataset.min; i.hidden = true;
+      i.value = toInput(Date.now() - Number(el.dataset.min) * 60000);
+      $('#time-chips').querySelectorAll('.chip').forEach((b) => b.classList.toggle('on', b === el));
+      $('#sheet-form [data-act=time-manual]').classList.remove('on');
+      refreshCallForm();
+    },
+    'time-manual'(el) {
+      const i = $('#time-input');
+      if (!i) return;
+      i.dataset.ago = ''; i.hidden = false;
+      $('#time-chips').querySelectorAll('.chip').forEach((b) => b.classList.remove('on'));
+      el.classList.add('on'); i.focus(); refreshCallForm();
+    },
+    'dur-pick'(el) {
+      const i = $('#dur-input'); i.value = el.dataset.min; i.dataset.manual = ''; refreshCallForm();
+    },
+    'dur-manual'() {
+      const i = $('#dur-input'); i.dataset.manual = '1'; refreshCallForm(); i.focus();
     },
     'draw-signature'() { signatureForm(); },
     'welcome-next'() {
@@ -1029,9 +1260,9 @@
     try {
       const ot = (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {};
       const st = state.settings;
-      ['name', 'employeeId', 'signature'].forEach((k) => { if (ot[k] && !st[k]) st[k] = ot[k]; });
+      ['name', 'employeeId', 'signature'].forEach((k) => { if (ot[k]) st[k] = ot[k]; });
       const yr = /^reg(\d)$/.exec(ot.level || '');
-      if (yr && !st.year) st.year = yr[1];
+      if (yr) st.year = yr[1];
       if (!st.form) st.form = 'alfred';
       if (!st.position && yr) st.position = 'Registrar';
       if (ot.onboarded || st.name) st.onboarded = true;
