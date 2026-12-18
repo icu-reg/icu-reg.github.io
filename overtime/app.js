@@ -46,6 +46,7 @@
   let state = load();
   let route = { tab: 'log' };
   let wiz = null; // the step-by-step log in progress
+  let otScreen = false; // registrars: showing the Overtime screen rather than the Main menu
 
   function load() {
     const base = { settings: {}, entries: [] };
@@ -261,7 +262,10 @@
     }
     if (route.tab === 'log') {
       view.innerHTML = logView();
-      $('#title').textContent = wiz && wiz.step === 0 ? 'Main menu' : 'Log overtime';
+      const menu = wiz && wiz.step === 0 && isRegistrar() && !otScreen;
+      $('#title').textContent = menu ? 'Main menu' : wiz && wiz.step === 0 ? 'Overtime' : 'Log overtime';
+      // Registrars get back from the Overtime screen to the Main menu.
+      if (wiz && wiz.step === 0 && isRegistrar() && otScreen) { $('#back').hidden = false; $('#back').textContent = '‹ Main menu'; }
     }
     else if (route.tab === 'claims') { $('#title').textContent = 'Claims'; view.innerHTML = claimsView(); }
     else { $('#title').textContent = 'My details'; view.innerHTML = meView(); }
@@ -359,21 +363,29 @@
         <button class="choice" data-act="wiz-answer" data-q="${q}" data-a="yes"><b>${yes}</b></button>
         <button class="choice" data-act="wiz-answer" data-q="${q}" data-a="no"><b>${no}</b></button></div>`;
 
-    if (w.step === 0) {
-      const u = unsent(), t = sumOf(u);
+    if (w.step === 0 && isRegistrar() && !otScreen) {
+      // Main menu (registrars): Overtime or On call.
+      const u = unsent(), late = u.some(isLate), due = heldDue().length;
+      const otNote = late ? 'Overdue claims — send now' : due ? 'Cancelled teaching ready to claim' : u.length ? `${u.length} day${u.length === 1 ? '' : 's'} ready to send` : '';
       return `${installCard()}
+        <div class="choices">
+          <button class="choice home-choice main-choice" data-act="open-ot"><b>Overtime</b>${otNote ? `<span>${esc(otNote)}</span>` : ''}</button>
+          <button class="choice home-choice main-choice ${onCallNow() ? 'oncall-now' : ''}" data-act="open-oncall"><b>On call</b>${onCallNow() ? '<span>On call now — log a call</span>' : ''}</button>
+        </div>`;
+    }
+    if (w.step === 0) {
+      // Overtime screen: log, or make the claim form from what's logged.
+      const u = unsent();
+      return `${isRegistrar() ? '' : installCard()}
         ${deadlineNote(u)}
         ${unpaidNote()}
         ${dueBanners()}
         <div class="choices">
           <button class="choice home-choice main-choice" data-act="wiz-begin"><b>Log overtime</b></button>
-          ${isRegistrar()
-            ? `<button class="choice home-choice main-choice ${onCallNow() ? 'oncall-now' : ''}" data-act="open-oncall"><b>On call</b>${onCallNow() ? '<span>On call now — log a call</span>' : ''}</button>`
-            : '<button class="choice home-choice main-choice" data-act="send-all"><b>Create overtime claim form</b></button>'}
+          <button class="choice home-choice main-choice" data-act="send-all"><b>Create claim form</b>${u.length ? `<span>From ${u.length} logged day${u.length === 1 ? '' : 's'}</span>` : ''}</button>
         </div>
         ${u.length ? `<h2 class="section-title">Ready to send <span class="muted">· tap to edit</span></h2>
-          <div class="list">${u.map((e) => entryRow(e)).join('')}</div>
-          ${isRegistrar() ? '<button class="btn soft" data-act="send-all" style="margin-top:12px">Create overtime claim form</button>' : ''}` : ''}
+          <div class="list">${u.map((e) => entryRow(e)).join('')}</div>` : ''}
         ${waitingSection()}`;
     }
     if (w.step === 'type') {
@@ -1288,6 +1300,9 @@
       wiz.manualDate = false; wizGo(2);
     },
     'wiz-begin'() { startLog(); },
+    'open-ot'() { otScreen = true; wiz = newWiz(); render(); scrollTop(); },
+    // Header "‹ Main menu" on the Overtime screen.
+    back() { otScreen = false; wiz = newWiz(); render(); scrollTop(); },
     // The app reopens on the on-call screen until they come back to this menu.
     'open-oncall'() { try { localStorage.setItem('ot-last-section', 'oncall'); } catch {} location.href = 'oncall/'; },
     'wiz-kind'(el) {

@@ -17,9 +17,10 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="robots" content="noindex">
 <script>
-  // Reopen on the on-call screen if that's where they were last, unless this year's 1 Feb welcome is due.
+  // Reopen on the on-call screen while on call, or if that's where they were last, unless this year's 1 Feb welcome is due.
   try {
-    if (localStorage.getItem('ot-last-section') === 'oncall' && !/[?&]menu\b/.test(location.search)) {
+    var onNow = ((JSON.parse(localStorage.getItem('oncall-log-v1')) || {}).shifts || []).some(function (s) { return !s.end; });
+    if ((onNow || localStorage.getItem('ot-last-section') === 'oncall') && !/[?&]menu\b/.test(location.search)) {
       var st = (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {}, d = new Date();
       var cy = d.getMonth() >= 1 ? d.getFullYear() : d.getFullYear() - 1;
       if (/^reg/.test(st.level || '') && !(cy >= 2027 && (st.yearGreeted || 0) < cy)) location.replace('oncall/');

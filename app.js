@@ -271,6 +271,7 @@
           <p class="sub">Start an on-call period to begin logging calls.</p>
           <button class="btn primary huge" data-act="start-shift">Start on-call</button>
         </section>
+        ${EMBED ? `<button class="btn soft" data-act="go-history">On-call history &amp; recall forms</button>` : ''}
         ${EMBED && unsentShifts().length ? `<button class="btn soft" data-act="send-unsent">Create recall claim form · ${unsentShifts().length} on-call${unsentShifts().length === 1 ? '' : 's'} not sent</button>` : ''}
         ${last ? `<h2 class="section-title">Last on-call</h2>
         <div class="list"><button class="row" data-act="open-shift" data-id="${esc(last.id)}">
@@ -292,6 +293,7 @@
         <button class="btn primary huge" data-act="new-call" data-shift="${esc(s.id)}">+ Log a call</button>
         <button class="btn outline" data-act="end-shift">End on-call</button>
       </section>
+      ${EMBED ? `<button class="btn soft" data-act="go-history">On-call history &amp; recall forms</button>` : ''}
       <h2 class="section-title">Calls this period</h2>
       ${callList([...calls].reverse(), 'No calls yet.')}
       ${earningsCard()}`;
@@ -1503,6 +1505,7 @@
       if (!confirm('Remove your saved signature?')) return;
       delete state.settings.signature; save(); render();
     },
+    'go-history'() { route = { tab: 'history' }; render(); window.scrollTo(0, 0); },
     'open-shift'(el) { route = { tab: 'history', shiftId: el.dataset.id }; render(); window.scrollTo(0, 0); },
     'edit-shift'(el) { const s = state.shifts.find((x) => x.id === el.dataset.id); if (s) shiftForm(s); },
     'delete-shift'(el) {
