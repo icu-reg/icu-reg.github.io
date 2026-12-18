@@ -11,6 +11,12 @@
   const RATES_FROM = '1 March 2025';
   const WEEKLY = { 1: 2481.70, 2: 2623.33, 3: 2723.30, 4: 2859.75, 5: 3253.02, 6: 3415.81 };
   const WEEK_HOURS = 43; // registrar hourly rate for overtime = weekly rate / 43
+  // Base rates are 6% higher under the MOU, so every payment here is worked out from the higher rate.
+  const MOU_UPLIFT = 1.06;
+  const yearRate = (y) => (WEEKLY[y] ? WEEKLY[y] * MOU_UPLIFT / WEEK_HOURS : 0);
+  // Travelling allowance per km (Table 2.3, from 1 March 2025).
+  const KM_RATES = { small: 0.95, large: 1.16 };
+  const ENGINES = [['small', 'Engine under 3800cc — $0.95/km'], ['large', 'Engine 3800cc and over — $1.16/km']];
   const money = (n) => '$' + n.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   // Inside the Overtime app (overtime/oncall/), details come from Overtime and its Main menu is one tap away.
@@ -88,7 +94,7 @@
     const st = state.settings;
     const custom = parseFloat(st.customRate);
     if (custom > 0) return custom;
-    return WEEKLY[st.year] ? WEEKLY[st.year] / WEEK_HOURS : 0;
+    return yearRate(st.year);
   }
   function payFor(calls, shift) {
     const paid = paidIds();
@@ -99,21 +105,40 @@
     const mult = parseFloat(state.settings.multiplier) || 1.5;
     // Remote: minimum 1 hour per paid call at the overtime rate.
     const remoteHours = paidCalls.reduce((sum, c) => sum + Math.max(1, (Number(c.duration) || 0) / 60), 0);
-    // Physical: minimum 3 hours per recall; first 2 hours at 1.5x, then 2x.
-    let physHours = 0, physUnits = 0;
+    // Physical: from leaving home to getting back (travel included), minimum 3 hours;
+    // first 2 hours at 1.5x, then 2x. Plus the travelling allowance for the km driven.
+    let physHours = 0, physUnits = 0, km = 0;
     physical.forEach((c) => {
-      const h = Math.max(3, (Number(c.duration) || 0) / 60);
+      const h = Math.max(3, physMins(c) / 60);
       physHours += h;
       physUnits += Math.min(h, 2) * 1.5 + Math.max(0, h - 2) * 2;
+      km += (Number(c.kmTo) || 0) + (Number(c.kmFrom) || 0);
     });
+    const kmRate = KM_RATES[state.settings.engine] || KM_RATES.small;
     // Allowance: 2.5% of the weekly rate per on-call period (3.5% on a public holiday).
     const periods = shift ? allowancePeriods(shift) : 0;
     const allowEach = rate * WEEK_HOURS * (shift && shift.publicHoliday ? 0.035 : 0.025);
     const cents = (n) => Math.round(n * 100) / 100;
     const remotePay = cents(remoteHours * rate * mult), physPay = cents(physUnits * rate), allowance = cents(periods * allowEach);
+    const carPay = cents(km * kmRate);
     return { paid: paidCalls.length, unpaid: remote.length - paidCalls.length, physical: physical.length,
-      remoteHours, physHours, rate, mult, periods, allowEach, remotePay, physPay, allowance,
-      total: remotePay + physPay + allowance };
+      remoteHours, physHours, rate, mult, periods, allowEach, remotePay, physPay, allowance, km, kmRate, carPay,
+      total: remotePay + physPay + allowance + carPay };
+  }
+  // Minutes between two "HH:MM" times; a later time that looks earlier is after midnight.
+  const spanMins = (a, b) => {
+    if (!/^\d\d:\d\d$/.test(a || '') || !/^\d\d:\d\d$/.test(b || '')) return 0;
+    const t = (x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3));
+    let m = t(b) - t(a); if (m <= 0) m += 1440; return m;
+  };
+  // Paid time for a physical recall: leaving home to getting back, or time on site if those aren't entered.
+  function physMins(c) {
+    return spanMins(c.leftHome, c.backHome) || Number(c.duration) || 0;
+  }
+  // Travel time for the form: the time away from home that wasn't on site.
+  function travelMinsOf(c) {
+    const away = spanMins(c.leftHome, c.backHome), site = Number(c.duration) || 0;
+    return away && site && away > site ? away - site : (Number(c.travelMins) || 0);
   }
   const sortedShifts = () => [...state.shifts].sort((a, b) => b.start.localeCompare(a.start));
   const shiftRange = (s) => {
@@ -331,9 +356,10 @@
       <p class="muted small">Estimated pay for this on-call (before tax)</p>
       <p style="font-size:30px;font-weight:700;margin:2px 0 10px">${money(p.total)}</p>
       ${line('Remote recalls', `${p.paid} paid × min 1 h = ${hrs(p.remoteHours)} h × ${p.mult}${p.unpaid ? ` · ${p.unpaid} not paid` : ''}`, p.remotePay)}
-      ${p.physical ? line('Physical recalls', `${p.physical} × min 3 h = ${hrs(p.physHours)} h · first 2 h at 1.5, then 2`, p.physPay) : ''}
+      ${p.physical ? line('Physical recalls', `${p.physical} × min 3 h, home to home = ${hrs(Math.round(p.physHours * 100) / 100)} h · first 2 h at 1.5, then 2`, p.physPay) : ''}
+      ${p.km ? line('Car allowance', `${p.km} km × ${money(p.kmRate)}`, p.carPay) : ''}
       ${line('On-call allowance', `${p.periods} period${p.periods === 1 ? '' : 's'} × ${money(p.allowEach)}${shift.publicHoliday ? ' (public holiday)' : ''}`, p.allowance)}
-      <p class="muted small" style="margin-top:10px">${who}, ${money(p.rate)}/h. Travel time is not counted.</p>
+      <p class="muted small" style="margin-top:10px">${who}, ${money(p.rate)}/h (base rate + 6% MOU). Physical recalls count travel time.</p>
     </section>`;
   }
 
@@ -347,6 +373,7 @@
       return `<p class="muted small" style="margin:0 4px 14px">Your name, employee number, level and signature come from <b>My details</b> on the Main menu.</p>
       ${sel('include', 'Remote calls to put on the form', [['paid', 'Paid calls only (one per hour)'], ['all', 'All calls']])}
       ${sel('cylinders', 'Car (for travel claims)', [['', 'Not set'], ['4', '4 cylinder'], ['6', '6 cylinder']])}
+      ${sel('engine', 'Car engine size (for the km allowance)', ENGINES)}
       ${sel('multiplier', 'Overtime rate for remote recall', [['1.5', 'Time and a half (1.5×)'], ['2', 'Double time (2×)']])}
       ${f('customRate', 'Your own hourly rate (optional)', 'inputmode="decimal" placeholder="e.g. 63.33"')}
       <p class="muted small" style="margin:-6px 4px 14px">${st.year ? `Registrar Year ${esc(st.year)}${st.year === '6' ? '+' : ''} · ${money(hourlyRate())}/h` : 'Set your level in My details on the Main menu.'}</p>
@@ -367,11 +394,12 @@
       ${sel('form', 'Claim form', [['alfred', 'Alfred Health — Recall Claim Form'], ['monash', 'Monash Health — Recall Form (without return)']])}
       ${st.form === 'monash' ? f('costCentre', 'Cost centre (if you know it)') : sel('cylinders', 'Car (for travel claims)', [['', 'Not set'], ['4', '4 cylinder'], ['6', '6 cylinder']])}
       ${sel('include', 'Remote calls to put on the form', [['paid', 'Paid calls only (one per hour)'], ['all', 'All calls']])}
+      ${sel('engine', 'Car engine size (for the km allowance)', ENGINES)}
       <h2 class="section-title">Pay</h2>
-      ${sel('year', 'Registrar year level', [['', 'Choose…'], ...[1, 2, 3, 4, 5, 6].map((y) => [String(y), `Registrar Year ${y}${y === 6 ? ' and above' : ''} — ${money(WEEKLY[y] / WEEK_HOURS)}/h`])])}
+      ${sel('year', 'Registrar year level', [['', 'Choose…'], ...[1, 2, 3, 4, 5, 6].map((y) => [String(y), `Registrar Year ${y}${y === 6 ? ' and above' : ''} — ${money(yearRate(y))}/h`])])}
       ${sel('multiplier', 'Overtime rate for remote recall', [['1.5', 'Time and a half (1.5×)'], ['2', 'Double time (2×)']])}
       ${f('customRate', 'Your own hourly rate (optional, overrides year level)', 'inputmode="decimal" placeholder="e.g. 63.33"')}
-      <p class="muted small" style="margin:-6px 4px 0">Rates from the AMA Victoria Doctors in Training Agreement 2022–2026, as at ${RATES_FROM}: weekly rate ÷ ${WEEK_HOURS}. Each paid remote call is a minimum of 1 hour at the overtime rate.</p>
+      <p class="muted small" style="margin:-6px 4px 0">Rates from the AMA Victoria Doctors in Training Agreement 2022–2026, as at ${RATES_FROM}, plus 6% (MOU): weekly rate × 1.06 ÷ ${WEEK_HOURS}. Each paid remote call is a minimum of 1 hour at the overtime rate.</p>
       <h2 class="section-title">Signature</h2>
       <div class="card center">
         ${st.signature ? `<img class="sigpreview" src="${esc(st.signature)}" alt="Your signature">
@@ -507,7 +535,7 @@
         ${dots}
         <div class="list">${[1, 2, 3, 4, 5, 6].map((y) => `<button class="row" data-act="pick-year" data-year="${y}">
           <span class="body"><span class="line1">Registrar Year ${y}${y === 6 ? ' and above' : ''}</span>
-          <span class="line2">${money(WEEKLY[y] / WEEK_HOURS)} an hour</span></span>
+          <span class="line2">${money(yearRate(y))} an hour</span></span>
           <span class="chev" aria-hidden="true">${st.year === String(y) ? '✓' : '›'}</span></button>`).join('')}</div>
         <button class="btn outline" data-act="welcome-next">Skip for now</button>
         ${back}
@@ -556,7 +584,8 @@
   const travelText = (c) => {
     if (!('kmTo' in c)) return c.travel || '';
     const km = (Number(c.kmTo) || 0) + (Number(c.kmFrom) || 0);
-    return [c.travelMins ? `${c.travelMins} min` : '', km ? `${km} km` : '', c.kmTo !== '' && c.kmFrom !== '' && km ? `(${c.kmTo} + ${c.kmFrom})` : '']
+    const tm = travelMinsOf(c);
+    return [tm ? `${tm} min` : '', km ? `${km} km` : '', c.kmTo !== '' && c.kmFrom !== '' && km ? `(${c.kmTo} + ${c.kmFrom})` : '']
       .filter(Boolean).join(', ').replace(', (', ' (');
   };
 
@@ -605,12 +634,14 @@
         <button type="button" class="chip manual-opt ${durManual ? 'on' : ''}" id="dur-manual" data-act="dur-manual">Manual</button>
         <input name="duration" id="dur-input" class="minutes-wide" value="${esc(c.duration)}" data-manual="${durManual ? '1' : ''}" inputmode="numeric" pattern="[0-9]*" placeholder="Minutes" aria-label="Minutes" ${durManual ? '' : 'hidden'}>
       </div>
-      <div class="cf-field" id="travel-group"><span>Travel distance (km)</span>
+      <div class="cf-field" id="travel-group"><span>Travel (paid from leaving home to getting back)</span>
         <div class="two">
-          <label class="mini"><small>To work</small><input name="kmTo" value="${esc(kmTo)}" inputmode="decimal" placeholder="km" aria-label="Distance to work in km"></label>
-          <label class="mini"><small>Back home</small><input name="kmFrom" value="${esc(kmFrom)}" inputmode="decimal" placeholder="km" aria-label="Distance back home in km"></label>
-          <label class="mini"><small>Travel time (both ways)</small><input name="travelMins" value="${esc(c.travelMins ?? '')}" inputmode="numeric" placeholder="mins" aria-label="Travel time in minutes"></label>
+          <label class="mini"><small>Left home</small><input type="time" name="leftHome" value="${esc(c.leftHome || '')}" aria-label="Time you left home"></label>
+          <label class="mini"><small>Got back home</small><input type="time" name="backHome" value="${esc(c.backHome || '')}" aria-label="Time you got back home"></label>
+          <label class="mini"><small>Km to work</small><input name="kmTo" value="${esc(kmTo)}" inputmode="decimal" placeholder="km" aria-label="Distance to work in km"></label>
+          <label class="mini"><small>Km back home</small><input name="kmFrom" value="${esc(kmFrom)}" inputmode="decimal" placeholder="km" aria-label="Distance back home in km"></label>
         </div>
+        <p class="muted small" id="travel-note" style="margin:6px 4px 0"></p>
       </div>
       <details class="more" ${c.reason || c.notes ? 'open' : ''}>
         <summary>${isNew ? 'Reason &amp; notes' : 'Reason, notes &amp; delete'}</summary>
@@ -635,7 +666,8 @@
         travel: d.type === 'recall' ? (call && !('kmTo' in call) ? call.travel || '' : '') : '',
         kmTo: d.type === 'recall' ? num(d.kmTo) : '',
         kmFrom: d.type === 'recall' ? num(d.kmFrom) : '',
-        travelMins: d.type === 'recall' ? num(d.travelMins) : '',
+        leftHome: d.type === 'recall' ? d.leftHome || '' : '',
+        backHome: d.type === 'recall' ? d.backHome || '' : '',
         type: TYPES[d.type] ? d.type : 'phone',
         from: d.from.trim(),
         reason: d.reason.trim(),
@@ -678,7 +710,13 @@
 
     let cls = 'paid', text = '✓ Paid call';
     if (isNaN(start)) { cls = 'unpaid'; text = 'Enter the start time'; }
-    else if (physical) text = '✓ Went in — always claimable';
+    else if (physical) {
+      const away = spanMins(d.leftHome, d.backHome);
+      text = away ? `✓ Went in — ${fmtDur(away * 60000)} home to home` : '✓ Went in — always claimable';
+      const km = (parseFloat(d.kmTo) || 0) + (parseFloat(d.kmFrom) || 0);
+      const note = $('#travel-note');
+      if (note) note.textContent = km ? `${km} km × ${money(KM_RATES[state.settings.engine] || KM_RATES.small)} = ${money(km * (KM_RATES[state.settings.engine] || KM_RATES.small))} car allowance` : '';
+    }
     else {
       const cand = { id: formCallId, time: start.toISOString(), type: 'phone' };
       const info = paidInfo([...state.calls.filter((c) => c.id !== formCallId), cand]).get(formCallId);

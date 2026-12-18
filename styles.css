@@ -314,7 +314,7 @@ dialog#sheet, #sheet-form { max-height: calc(100dvh - env(safe-area-inset-top) -
 .chip.manual-opt.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .cf-field input.minutes-wide, .cf-field #time-input { display: block; width: 100%; margin-top: 6px; }
 .cf-field input[hidden] { display: none; }
-#travel-group .two { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 6px; }
+#travel-group .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #travel-group .mini { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 #travel-group .mini small { color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #travel-group .mini input { width: 100%; min-width: 0; }
