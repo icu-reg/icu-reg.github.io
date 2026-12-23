@@ -70,16 +70,22 @@
   const shiftCalls = (id) => state.calls.filter((c) => c.shiftId === id)
     .sort((a, b) => a.time.localeCompare(b.time));
   // Clause 39A: remote recall is paid a minimum of 1 hour, and further calls within the hour of a paid
-  // call attract no extra payment. A call exactly 60 minutes after a paid call is paid again.
-  // Physical recalls are always claimable.
+  // call attract no extra payment. Each paid call covers a block: from its start for 1 hour, or for as
+  // long as it ran if longer. A call starting at or after the block's end is paid. A call that starts
+  // inside the block but is still going when it ends is paid too, from the block's end (e.g. paid
+  // block ends 6:30, call 6:10 for 30 min: paid from 6:30). Physical recalls are always claimable.
   function paidInfo(calls = state.calls) {
     const info = new Map();
-    let last = -Infinity;
+    let until = -Infinity;
     [...calls].sort((a, b) => a.time.localeCompare(b.time)).forEach((c) => {
-      if (c.type === 'recall') { info.set(c.id, { paid: true }); return; }
+      if (c.type === 'recall') { info.set(c.id, { paid: true, hours: 0 }); return; }
       const t = Math.floor(new Date(c.time).getTime() / 60000) * 60000;
-      if (t - last >= HOUR) { info.set(c.id, { paid: true }); last = t; }
-      else info.set(c.id, { paid: false, by: last });
+      const end = t + (Number(c.duration) || 0) * 60000;
+      const from = t >= until ? t : end > until ? until : null;
+      if (from == null) { info.set(c.id, { paid: false, until }); return; }
+      const hours = Math.max(1, (end - from) / HOUR);
+      until = from + hours * HOUR;
+      info.set(c.id, { paid: true, hours, from, carried: from !== t, until });
     });
     return info;
   }
@@ -96,14 +102,14 @@
     return yearRate(st.year);
   }
   function payFor(calls, shift) {
-    const paid = paidIds();
+    const info = paidInfo();
     const remote = calls.filter((c) => c.type !== 'recall');
-    const paidCalls = remote.filter((c) => paid.has(c.id));
+    const paidCalls = remote.filter((c) => (info.get(c.id) || {}).paid);
     const physical = calls.filter((c) => c.type === 'recall');
     const rate = hourlyRate();
     const mult = parseFloat(state.settings.multiplier) || 1.5;
     // Remote: minimum 1 hour per paid call at the overtime rate.
-    const remoteHours = paidCalls.reduce((sum, c) => sum + Math.max(1, (Number(c.duration) || 0) / 60), 0);
+    const remoteHours = paidCalls.reduce((sum, c) => sum + info.get(c.id).hours, 0);
     // Physical: from leaving home to getting back (travel included), minimum 3 hours;
     // first 2 hours at 1.5x, then 2x. Plus the travelling allowance for the km driven.
     let physHours = 0, physUnits = 0, km = 0;
@@ -338,9 +344,8 @@
     if (!s || !el) return;
     const tick = () => {
       const n = shiftCalls(s.id).length;
-      const lastPaid = Math.max(-Infinity, ...[...paidInfo()].filter(([, v]) => v.by).map(([, v]) => v.by),
-        ...state.calls.filter((c) => c.type !== 'recall' && paidCache.has(c.id)).map((c) => Math.floor(new Date(c.time).getTime() / 60000) * 60000));
-      const next = lastPaid + HOUR > Date.now() ? ` · next paid call from ${fmtTime(lastPaid + HOUR)}` : '';
+      const until = Math.max(-Infinity, ...[...paidInfo().values()].map((v) => v.until ?? -Infinity));
+      const next = until > Date.now() ? ` · next paid call from ${fmtTime(until)}` : '';
       el.textContent = `${fmtDur(Date.now() - new Date(s.start))} · ${n} call${n === 1 ? '' : 's'}${next}`;
     };
     tick();
@@ -893,8 +898,8 @@
       line = `<p class="paybanner paid">✓ Went in · ${fmtDur(physMins(c) * 60000)} home to home</p>`;
     } else {
       const info = paidInfo().get(c.id) || { paid: true };
-      line = info.paid ? '<p class="paybanner paid">✓ Paid call</p>'
-        : `<p class="paybanner unpaid">No extra pay · within the hour of your last paid call (next paid from ${fmtTime(info.by + HOUR)})</p>`;
+      line = info.paid ? `<p class="paybanner paid">✓ Paid call${info.carried ? ` · ran past ${fmtTime(info.from)}, paid from then` : ''}</p>`
+        : `<p class="paybanner unpaid">No extra pay · within the hour of your last paid call (next paid from ${fmtTime(info.until)})</p>`;
     }
     return `<div class="done">
         <div class="tick" aria-hidden="true">✓</div>
@@ -1003,12 +1008,12 @@
       if (note) note.textContent = km ? `${km} km × ${money(KM_RATES[state.settings.engine] || KM_RATES.small)} = ${money(km * (KM_RATES[state.settings.engine] || KM_RATES.small))} car allowance` : '';
     }
     else {
-      const cand = { id: formCallId, time: start.toISOString(), type: 'phone' };
+      const cand = { id: formCallId, time: start.toISOString(), type: 'phone', duration: d.duration };
       const info = paidInfo([...state.calls.filter((c) => c.id !== formCallId), cand]).get(formCallId);
       if (!info.paid) {
         cls = 'unpaid';
-        text = `No pay · next paid call from ${fmtTime(info.by + HOUR)}`;
-      }
+        text = `No pay · next paid call from ${fmtTime(info.until)}`;
+      } else if (info.carried) text = `✓ Paid from ${fmtTime(info.from)} — the call ran past the hour`;
     }
     banner.className = 'paybanner ' + cls;
     banner.textContent = text;
