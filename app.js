@@ -307,6 +307,7 @@
       <section class="card status on">
         <span class="pill">ON CALL</span>
         <p class="big">Since ${esc(fmtDateTime(s.start))}</p>
+        <button class="link small" data-act="change-start" style="padding:0 0 4px">Change start time</button>
         <p class="sub" id="elapsed"></p>
         ${p.rate ? `<div class="earn-now"><span>Earned this on-call</span><b>${money(p.total)}</b>
           <small>${[p.remotePay ? `calls ${money(p.remotePay)}` : '', p.physPay ? `went in ${money(p.physPay)}` : '', p.carPay ? `car ${money(p.carPay)}` : '', `allowance ${money(p.allowance)}`].filter(Boolean).join(' · ')}</small></div>` : ''}
@@ -678,8 +679,21 @@
   const toHM = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const DUR_CHOICES = [5, 10, 15, 20];
   // The date and time someone left home: within an ended on-call period, or the most recent such time.
-  function homeTime(hhmm, shift) {
+  // On-calls over 24 hours (e.g. a weekend) can't tell which day a time is on, so they ask for the day.
+  const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const dayLabel = (k) => new Date(k + 'T12:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
+  function shiftDays(shift) {
+    if (!shift) return [];
+    const endT = shift.end ? new Date(shift.end) : new Date();
+    if (endT - new Date(shift.start) <= 24 * HOUR) return [];
+    const out = [], d = new Date(shift.start), last = dayKey(endT);
+    d.setHours(12, 0, 0, 0);
+    while (out.length < 14) { const k = dayKey(d); out.push(k); if (k === last) break; d.setDate(d.getDate() + 1); }
+    return out;
+  }
+  function homeTime(hhmm, shift, day) {
     const [h, m] = hhmm.split(':').map(Number);
+    if (day) { const d = new Date(day + 'T00:00'); d.setHours(h, m, 0, 0); return d.toISOString(); }
     if (shift && shift.end) {
       const d = new Date(shift.start); d.setHours(h, m, 0, 0);
       if (d < new Date(new Date(shift.start).getTime() - HOUR)) d.setDate(d.getDate() + 1);
@@ -733,6 +747,8 @@
           <div class="scroller">${froms.map((v) => chip('from', v)).join('')}</div>
         </div>
       </div>
+      ${shiftDays(shift).length ? `<label class="cf-field" id="day-group"><span>Day</span>
+        <select name="day">${shiftDays(shift).map((k) => `<option value="${k}" ${k === dayKey(new Date(isNew && !(shift && shift.end) ? Date.now() : c.time)) ? 'selected' : ''}>${esc(dayLabel(k))}</option>`).join('')}</select></label>` : ''}
       <div class="cf-field" id="start-group"><span>Started</span>
         <div class="opt-grid" id="time-chips">
           ${[[0, 'Now'], [5, '5 mins ago'], [10, '10 mins ago'], [15, '15 mins ago']].map(([m, label]) => `<button type="button" class="chip ${ago === m ? 'on' : ''}" data-act="time-ago" data-min="${m}">${label}</button>`).join('')}
@@ -770,8 +786,8 @@
       const physical = d.type === 'recall';
       // Physical recalls are logged from leaving home to getting back; that span is the time claimed.
       if (physical && (!d.leftHome || !d.backHome)) { toast('Enter when you left home and got back'); return false; }
-      const time = physical ? homeTime(d.leftHome, shift)
-        : agoSel !== '' && agoSel != null ? new Date(Date.now() - Number(agoSel) * 60000).toISOString() : d.time ? homeTime(d.time, shift) : null;
+      const time = physical ? homeTime(d.leftHome, shift, d.day)
+        : agoSel !== '' && agoSel != null ? new Date(Date.now() - Number(agoSel) * 60000).toISOString() : d.time ? homeTime(d.time, shift, d.day) : null;
       if (!time) { toast('Please enter the time of the call'); return false; }
       if (!physical && shift && new Date(time) < new Date(new Date(shift.start).getTime() - HOUR)) { toast('That’s before this on-call started'); return false; }
       const num = (v) => { const n = parseFloat(String(v || '').replace(',', '.')); return n >= 0 ? Math.round(n * 10) / 10 : ''; };
@@ -819,7 +835,8 @@
     cw = { shiftId, back: { ...route }, past: !!(shift && shift.end), step: 'type', hist: [], type: '',
       ago: null, time: toHM(shift && shift.end ? shift.start : Date.now()), manualTime: !!(shift && shift.end),
       duration: '', manualDur: false, leftHome: '', backHome: '', kmTo: lastPhys.kmTo ?? '', kmFrom: lastPhys.kmFrom ?? '',
-      from: '', otherFrom: false, reason: '', urn: '', patient: '', savedId: null };
+      from: '', otherFrom: false, reason: '', urn: '', patient: '', savedId: null,
+      day: shiftDays(shift).length && !(shift && shift.end) ? dayKey(new Date()) : '' };
     render(); window.scrollTo(0, 0); $('#view').scrollTop = 0;
   }
   function cwGo(step) {
@@ -827,13 +844,14 @@
     cw.step = step; render(); $('#view').scrollTop = 0;
   }
   // When the call started: a quick choice counts back from now.
+  const cwDays = () => shiftDays(state.shifts.find((x) => x.id === cw.shiftId));
   const cwTime = () => (cw.ago != null ? new Date(Date.now() - cw.ago * 60000).toISOString()
-    : cw.time ? homeTime(cw.time, state.shifts.find((x) => x.id === cw.shiftId)) : null);
+    : cw.time ? homeTime(cw.time, state.shifts.find((x) => x.id === cw.shiftId), cw.day) : null);
   function cwSoFar() {
     const bits = [cw.type === 'recall' ? 'Went in' : 'Remote'];
-    if (cw.type === 'phone' && cw.hist.includes('time')) bits.push(cw.ago != null ? (cw.ago ? `${cw.ago} mins ago` : 'now') : t12(cw.time));
+    if (cw.type === 'phone' && cw.hist.includes('time')) bits.push(cw.ago != null ? (cw.ago ? `${cw.ago} mins ago` : 'now') : `${cw.day ? dayLabel(cw.day) + ' ' : ''}${t12(cw.time)}`);
     if (cw.type === 'phone' && cw.hist.includes('dur') && cw.duration) bits.push(`${cw.duration} min`);
-    if (cw.type === 'recall' && cw.hist.includes('left')) bits.push(`left ${t12(cw.leftHome)}`);
+    if (cw.type === 'recall' && cw.hist.includes('left')) bits.push(`left ${cw.day ? dayLabel(cw.day) + ' ' : ''}${t12(cw.leftHome)}`);
     if (cw.type === 'recall' && cw.hist.includes('back')) bits.push(`back ${t12(cw.backHome)}`);
     if (cw.type === 'recall' && cw.hist.includes('km')) { const km = (parseFloat(cw.kmTo) || 0) + (parseFloat(cw.kmFrom) || 0); if (km) bits.push(`${km} km`); }
     if (cw.hist.includes('from') && cw.from) bits.push(cw.reason ? `${cw.from} (${cw.reason})` : cw.from);
@@ -852,6 +870,9 @@
     const next = (act, label = 'Next') => foot(`<button class="btn primary huge" data-act="${act}">${label}</button>`);
     const opt = (act, data, label, sub = '') => `<button class="choice row-choice" data-act="${act}" ${data}><b>${label}</b>${sub ? `<span>${sub}</span>` : ''}</button>`;
     const manual = (act, sub = 'Enter it yourself') => `<button class="choice row-choice manual" data-act="${act}"><b>Manual</b><span>${sub}</span></button>`;
+    const wizDays = cwDays();
+    const dayPick = wizDays.length ? `<p class="center muted small" style="margin:0 0 6px">Which day?</p>
+      <div class="chips" style="justify-content:center;margin:0 0 12px">${wizDays.map((k) => `<button class="chip ${cw.day === k ? 'on' : ''}" data-act="cw-day" data-day="${k}">${esc(dayLabel(k))}</button>`).join('')}</div>` : '';
 
     if (cw.step === 'type') {
       return `${head('What kind of call?')}
@@ -863,6 +884,7 @@
     if (cw.step === 'time') {
       if (cw.manualTime) {
         return `${head('When did the call start?')}
+          ${dayPick}
           <input type="time" class="big-time" data-cw="time" value="${esc(cw.time)}" aria-label="Call start">
           <p class="center muted small" style="margin-top:10px">Tap to change it, then Next.</p>
           ${next('cw-time-typed')}`;
@@ -889,6 +911,7 @@
     if (cw.step === 'left' || cw.step === 'back') {
       const left = cw.step === 'left', key = left ? 'leftHome' : 'backHome';
       return `${head(left ? 'When did you leave home?' : 'When did you get back home?')}
+        ${left ? dayPick : ''}
         <input type="time" class="big-time" data-cw="${key}" value="${esc(cw[key])}" aria-label="${left ? 'Left home' : 'Got back home'}">
         <p class="center muted small" style="margin-top:10px">${left ? 'Travel time is paid, so this is when you set off.' : `Paid from ${t12(cw.leftHome)} until you got home.`}</p>
         ${foot(`<button class="btn soft" data-act="cw-now" data-key="${key}">Now (${t12(nowHHMM())})</button>
@@ -953,7 +976,7 @@
       </div>`;
   }
   function cwSave() {
-    const time = cw.type === 'recall' ? homeTime(cw.leftHome, state.shifts.find((x) => x.id === cw.shiftId)) : cwTime();
+    const time = cw.type === 'recall' ? homeTime(cw.leftHome, state.shifts.find((x) => x.id === cw.shiftId), cw.day) : cwTime();
     if (!time) { toast('Check the start time'); return; }
     const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return n >= 0 ? Math.round(n * 10) / 10 : ''; };
     const recall = cw.type === 'recall';
@@ -971,6 +994,8 @@
     'cw-manual-time'() { cw.manualTime = true; cw.ago = null; render(); },
     'cw-time-typed'() {
       if (!cw.time) { toast('Enter the time'); return; }
+      if (cwDays().length && !cw.day) { toast('Choose the day'); return; }
+      if (new Date(cwTime()) > new Date(Date.now() + 5 * 60000)) { toast('That time is in the future'); return; }
       const sh = state.shifts.find((x) => x.id === cw.shiftId);
       if (sh && new Date(cwTime()) < new Date(new Date(sh.start).getTime() - HOUR)) { toast('That’s before this on-call started'); return; }
       cw.ago = null; cwGo('dur');
@@ -978,9 +1003,14 @@
     'cw-dur'(el) { cw.duration = el.dataset.min; cw.manualDur = false; cwGo('from'); },
     'cw-manual-dur'() { cw.manualDur = true; render(); setTimeout(() => $('[data-cw=duration]')?.focus(), 50); },
     'cw-dur-typed'() { if (!(parseInt(cw.duration, 10) > 0)) { toast('Enter the minutes'); return; } cwGo('from'); },
-    'cw-now'(el) { cw[el.dataset.key] = nowHHMM(); render(); },
+    'cw-day'(el) { cw.day = el.dataset.day; render(); },
+    'cw-now'(el) { cw[el.dataset.key] = nowHHMM(); if (el.dataset.key === 'leftHome' && cwDays().length) cw.day = dayKey(new Date()); render(); },
     'cw-home-next'() {
-      if (cw.step === 'left') { if (!cw.leftHome) { toast('Enter when you left home'); return; } cwGo('back'); return; }
+      if (cw.step === 'left') {
+        if (!cw.leftHome) { toast('Enter when you left home'); return; }
+        if (cwDays().length && !cw.day) { toast('Choose the day'); return; }
+        cwGo('back'); return;
+      }
       if (!cw.backHome) { toast('Enter when you got back'); return; }
       if (spanMins(cw.leftHome, cw.backHome) > 16 * 60) { toast('Over 16 hours — check the times'); return; }
       cwGo('km');
@@ -1016,7 +1046,7 @@
     const banner = $('#paybanner');
     if (!banner) return;
     const d = Object.fromEntries(new FormData(form).entries());
-    const start = d.time ? new Date(homeTime(d.time, formShift)) : new Date();
+    const start = d.time ? new Date(homeTime(d.time, formShift, d.day)) : new Date();
     const physical = d.type === 'recall';
     $('#travel-group').hidden = !physical;
     $('#start-group').hidden = physical;
@@ -1449,13 +1479,30 @@
     reader.readAsText(file);
   }
 
+  function startShiftAt(iso) {
+    if (activeShift()) return;
+    state.shifts.push({ id: uid(), start: iso, end: null });
+    save(); route = { tab: 'home' }; render(); toast('On-call started');
+  }
+
   // ---------- actions ----------
   const actions = {
+    // Starting late is common, so the start can be set back (even to an earlier day for a weekend).
     'start-shift'() {
       if (activeShift()) return;
-      state.shifts.push({ id: uid(), start: new Date().toISOString(), end: null });
-      save(); render(); toast('On-call started');
+      const opts = [[0, 'Now'], [30, '30 mins ago'], [60, '1 hour ago'], [120, '2 hours ago']];
+      openSheet('Start on-call', `<p class="muted" style="margin:0 0 12px">When did your on-call start?</p>
+        <div class="opt-grid">${opts.map(([m, l]) => `<button type="button" class="chip" data-act="start-ago" data-min="${m}">${l}<br><small>${fmtTime(Date.now() - m * 60000)}</small></button>`).join('')}</div>
+        <label class="field" style="margin-top:16px"><span>Earlier — pick the day and time</span>
+          <input type="datetime-local" name="start" value="${toInput(Date.now())}" max="${toInput(Date.now() + 5 * 60000)}"></label>`, (d) => {
+        const start = fromInput(d.start);
+        if (!start) { toast('Pick a day and time'); return false; }
+        if (new Date(start) > new Date(Date.now() + 5 * 60000)) { toast('That time is in the future'); return false; }
+        startShiftAt(start);
+      }, 'Start');
     },
+    'start-ago'(el) { closeSheet(); startShiftAt(new Date(Date.now() - Number(el.dataset.min) * 60000).toISOString()); },
+    'change-start'() { const s = activeShift(); if (s) shiftForm(s); },
     'end-shift'() {
       const s = activeShift();
       if (!s || !confirm('End this on-call period now?')) return;
