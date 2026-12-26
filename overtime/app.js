@@ -260,6 +260,8 @@
       if (welcomeStep === 3) mountPad($('#sigpad'));
       return;
     }
+    // Monash Health: on call only, so once set up the app lives in the on-call section.
+    if (state.settings.workplace === 'monash') { view.innerHTML = ''; location.replace('oncall/'); return; }
     if (route.tab === 'log') {
       view.innerHTML = logView();
       const menu = wiz && wiz.step === 0 && isRegistrar() && !otScreen;
@@ -858,7 +860,8 @@
 
   // ---------- first-run setup ----------
   // Workplaces the app has a claim form for. More hospitals can be added here as their forms arrive.
-  const WORKPLACES = [['alfred', 'Bayside Health - Alfred']];
+  // Monash Health has only its recall form so far, so Monash doctors get the on-call section alone.
+  const WORKPLACES = [['alfred', 'Bayside Health - Alfred'], ['monash', 'Monash Health']];
   const SUGGEST_EMAIL = 'zakarydoherty@gmail.com';
   const suggestLink = () => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent('Overtime Claims app – hospital suggestion')}`
     + `&body=${encodeURIComponent("Hi,\n\nI'd like the Overtime Claims app to work at:\n\nHospital / health service:\n\n(If you can, attach a blank copy of that hospital's overtime claim form.)\n\nThanks")}`;
@@ -922,7 +925,9 @@
     return `<div class="welcome done">
       <div class="tick" aria-hidden="true">✓</div>
       <h2 class="center">Setup complete</h2>
-      <p class="muted center" style="margin-bottom:24px">You can now log your overtime as it happens. The app will automatically fill out the overtime claim PDF.</p>
+      <p class="muted center" style="margin-bottom:24px">${st.workplace === 'monash'
+        ? 'You can now log your on-call calls as they happen. The app will fill out the Monash Health recall form for you.'
+        : 'You can now log your overtime as it happens. The app will automatically fill out the overtime claim PDF.'}</p>
       <button class="btn primary huge" data-act="welcome-done">Get started</button>
     </div>`;
   }

@@ -39,9 +39,23 @@
   function save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(state));
+      if (isMonash()) pushDetailsToOvertime();
     } catch {
       toast('Could not save — phone storage is full');
     }
+  }
+  // Monash Health doctors use only the on-call section, so their details are edited here
+  // and copied back to the Overtime app's settings, which the boot sync reads from.
+  function isMonash() {
+    if (!EMBED) return false;
+    try { return ((JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {}).workplace === 'monash'; } catch { return false; }
+  }
+  function pushDetailsToOvertime() {
+    const all = JSON.parse(localStorage.getItem('overtime-log-v1')) || {};
+    const ot = all.settings || (all.settings = {}), st = state.settings;
+    ['name', 'employeeId', 'signature'].forEach((k) => { if (st[k] != null) ot[k] = st[k]; });
+    if (st.year && (!ot.level || /^reg/.test(ot.level))) ot.level = 'reg' + st.year;
+    localStorage.setItem('overtime-log-v1', JSON.stringify(all));
   }
 
   // ---------- helpers ----------
@@ -195,12 +209,12 @@
     });
 
     // In the Overtime app, Back on the main on-call screens returns to its Main menu.
-    if (EMBED && !inShift) { $('#back').hidden = false; $('#back').textContent = '‹ Main menu'; }
+    if (EMBED && !inShift && !isMonash()) { $('#back').hidden = false; $('#back').textContent = '‹ Main menu'; }
     else $('#back').textContent = '‹ Back';
     if (route.tab === 'home') { $('#title').textContent = EMBED ? 'On call' : 'On-Call Log'; view.innerHTML = homeView(); startTicker(); }
     else if (inShift) { $('#title').textContent = 'On-call period'; view.innerHTML = shiftView(route.shiftId); }
     else if (route.tab === 'history') { $('#title').textContent = 'History'; view.innerHTML = historyView(); }
-    else { $('#title').textContent = EMBED ? 'On-call settings' : 'My details'; view.innerHTML = settingsView(); }
+    else { $('#title').textContent = isMonash() ? 'My details' : EMBED ? 'On-call settings' : 'My details'; view.innerHTML = settingsView(); }
   }
 
   let paidCache = new Set();
@@ -424,6 +438,32 @@
       <input data-setting="${key}" value="${esc(st[key])}" autocomplete="off" ${extra}></label>`;
     const sel = (key, label, opts) => `<label class="field"><span>${label}</span>
       <select data-setting="${key}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(st[key] ?? opts[0][0]) === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+    if (isMonash()) {
+      return `<p class="muted small" style="margin:0 4px 14px">These details go on your Monash Health recall form.</p>
+      ${f('name', 'Full name', 'autocapitalize="words"')}
+      ${f('employeeId', 'Employee number (optional)', 'inputmode="numeric"')}
+      ${f('costCentre', 'Cost centre (if you know it)')}
+      ${f('monashTo', 'Email recall forms to', 'type="email" inputmode="email" autocapitalize="off" placeholder="e.g. your rosters or manager"')}
+      ${sel('include', 'Remote calls to put on the form', [['paid', 'Paid calls only (one per hour)'], ['all', 'All calls']])}
+      <h2 class="section-title">Pay</h2>
+      ${sel('year', 'Registrar year level', [['', 'Choose…'], ...[1, 2, 3, 4, 5, 6].map((y) => [String(y), `Registrar Year ${y}${y === 6 ? ' and above' : ''} — ${money(yearRate(y))}/h`])])}
+      ${sel('multiplier', 'Overtime rate for remote recall', [['1.5', 'Time and a half (1.5×)'], ['2', 'Double time (2×)']])}
+      ${f('customRate', 'Your own hourly rate (optional, overrides year level)', 'inputmode="decimal" placeholder="e.g. 63.33"')}
+      <p class="muted small" style="margin:-6px 4px 0">Weekly rate × 1.06 (MOU) ÷ ${WEEK_HOURS}. Each paid remote call is a minimum of 1 hour at the overtime rate.</p>
+      <h2 class="section-title">Signature</h2>
+      <div class="card center">
+        ${st.signature ? `<img class="sigpreview" src="${esc(st.signature)}" alt="Your signature">
+        <div class="btn-row" style="margin-top:10px"><button class="btn soft" data-act="draw-signature">Redo</button><button class="btn danger" data-act="remove-signature">Remove</button></div>`
+        : '<button class="btn soft" data-act="draw-signature">Add my signature</button>'}
+      </div>
+      <h2 class="section-title">Backup of on-call data</h2>
+      <div class="card">
+        <button class="btn soft" data-act="backup">Save a backup file</button>
+        <button class="btn outline" data-act="restore">Restore from a backup file</button>
+        <input type="file" id="restore-file" accept="application/json,.json" hidden>
+      </div>
+      <p class="muted small center" style="margin-top:18px">Contains patient identifiers — keep this phone passcode-locked.</p>`;
+    }
     if (EMBED) {
       return `<p class="muted small" style="margin:0 4px 14px">Your name, employee number, level and signature come from <b>My details</b> on the Main menu.</p>
       ${sel('include', 'Remote calls to put on the form', [['paid', 'Paid calls only (one per hour)'], ['all', 'All calls']])}
@@ -1259,7 +1299,8 @@
   // ---------- sending (inside Overtime) ----------
   const DEFAULT_TO = 'medicalrosters@alfred.org.au';
   const otSettings = () => { try { return (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {}; } catch { return {}; } };
-  const recipient = () => (otSettings().emailTo || '').trim() || DEFAULT_TO;
+  const recipient = () => (isMonash() ? (state.settings.monashTo || '') : (otSettings().emailTo || '')).trim() || (isMonash() ? '' : DEFAULT_TO);
+  const greeting = () => (isMonash() ? 'Hello' : 'Hello MWU');
   // Pay fortnights (one ran 16–29 Nov 2026); claims are due 9am on the Monday after.
   const PAY_ANCHOR = new Date(2026, 10, 16);
   function claimDue(iso) {
@@ -1268,7 +1309,8 @@
     const due = new Date(PAY_ANCHOR); due.setDate(due.getDate() + k * 14 + 14); due.setHours(9, 0, 0, 0);
     return due;
   }
-  const isLateShift = (s) => Date.now() > claimDue(s.start).getTime();
+  // Pay-period deadlines are Alfred's; Monash's aren't known, so Monash claims are never marked late.
+  const isLateShift = (s) => !isMonash() && Date.now() > claimDue(s.start).getTime();
   const dueText = (d) => `${d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })}, 9am`;
   // Finished on-call periods with calls on them that haven't been sent yet.
   const unsentShifts = () => state.shifts.filter((s) => s.end && !s.sentAt && shiftCalls(s.id).length)
@@ -1280,15 +1322,19 @@
     const last = st.lastUnit || st.department || '';
     const late = shifts.filter(isLateShift);
     const recentUnits = (st.recentUnits || []).filter((x) => x !== last).slice(0, 3);
+    // The Monash form has no unit box: only a late claim needs a question first.
+    const monash = isMonash();
+    if (monash && !late.length) { openRecallSend(shifts, '', ''); return; }
     openSheet('Recall form', `
-      <label class="field"><span>What unit were you working in?</span>
+      ${monash ? '' : `<label class="field"><span>What unit were you working in?</span>
         <input name="unit" value="${esc(last)}" autocapitalize="words" autocomplete="off" placeholder="e.g. Respiratory" enterkeyhint="go"></label>
-      ${recentUnits.length ? `<div class="chips" style="margin-top:-4px">${recentUnits.map((x) => `<button type="button" class="chip" data-act="pick-unit" data-unit="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
+      ${recentUnits.length ? `<div class="chips" style="margin-top:-4px">${recentUnits.map((x) => `<button type="button" class="chip" data-act="pick-unit" data-unit="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}`}
       ${late.length ? `<p class="note" style="margin:6px 0 10px">${late.length === shifts.length ? 'This on-call is' : `${late.length} of these on-calls are`} past the claim deadline (${esc(dueText(claimDue(late[0].start)))}).</p>
         <label class="field"><span>Reason for late submission</span>
           <textarea name="lateReason" rows="2" placeholder="e.g. On leave"></textarea></label>` : ''}
       <button type="submit" class="btn primary huge" style="margin-top:8px">Continue</button>`, (d) => {
       const unit = String(d.unit || '').trim();
+      if (monash) { const lr = String(d.lateReason || '').trim(); if (!lr) { toast('Add a reason for late submission'); return false; } openRecallSend(shifts, '', lr); return false; }
       if (!unit) { toast('Enter your unit'); $('#sheet-form [name=unit]')?.focus(); return false; }
       const lateReason = late.length ? String(d.lateReason || '').trim() : '';
       if (late.length && !lateReason) { toast('Add a reason for late submission'); $('#sheet-form [name=lateReason]')?.focus(); return false; }
@@ -1311,8 +1357,8 @@
     const a = day(sorted[0].start), b = day(sorted[sorted.length - 1].start);
     const subject = `Recall claim – ${who || 'Doctor'} – ${a === b ? a : `${a} to ${b}`}`;
     const body = lateReason
-      ? `Hello MWU - please see the attached recall claim form.\n\nReason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.\n\nMany thanks,\n${who}`
-      : `Hello MWU - please see the attached recall claim form,\n\nMany thanks,\n${who}`;
+      ? `${greeting()} - please see the attached recall claim form.\n\nReason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.\n\nMany thanks,\n${who}`
+      : `${greeting()} - please see the attached recall claim form,\n\nMany thanks,\n${who}`;
     const filename = `${subject.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
     const calls = sorted.reduce((n, s) => n + shiftCalls(s.id).length, 0);
     const pay = sorted.reduce((t, s) => t + payFor(shiftCalls(s.id), s).total, 0);
@@ -1332,9 +1378,10 @@
       body.innerHTML = `${summary}
         <button type="button" class="btn outline preview-btn" data-act="preview-recall">Preview the form</button>
         <ol class="send-steps">
-          <li class="addr-step"><span class="n">1</span><div><b>Copy the email address</b></div>
+          ${recipient() ? `<li class="addr-step"><span class="n">1</span><div><b>Copy the email address</b></div>
             <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button>
-            <span class="addr">${esc(recipient())}</span></li>
+            <span class="addr">${esc(recipient())}</span></li>` : `<li><span class="n">1</span><label class="field" style="flex:1;margin:0"><span>Who does it go to? (remembered)</span>
+            <input type="email" inputmode="email" autocapitalize="off" autocomplete="email" data-setting="monashTo" placeholder="Email address"></label></li>`}
           <li><span class="n">2</span><div><b>Open email</b></div>
             <button type="button" class="btn primary" data-act="share-recall">Open</button></li>
           <li><span class="n">3</span><div><b>Paste the address into “To”</b></div></li>
@@ -1345,7 +1392,7 @@
     }
     body.innerHTML = `${summary}
       <div class="choices" style="margin-top:14px">
-        <button type="button" class="choice home-choice" data-act="send-view" data-view="email"><b>Email direct to MWU</b></button>
+        <button type="button" class="choice home-choice" data-act="send-view" data-view="email"><b>${isMonash() ? 'Email the form' : 'Email direct to MWU'}</b></button>
         <button type="button" class="choice home-choice save-later" data-act="save-recall"><b>Save form to send later</b></button>
       </div>`;
   }
@@ -1434,6 +1481,7 @@
     // Called straight from the tap so iOS allows the share sheet.
     'share-recall'() {
       const p = pendingSend; if (!p) return;
+      if (!recipient()) { toast('Enter the email address first'); $('#sheet [data-setting=monashTo]')?.focus(); return; }
       copyText(recipient());
       const fallback = () => {
         downloadFile(p.file, p.filename);
@@ -1603,7 +1651,7 @@
       ['name', 'employeeId', 'signature'].forEach((k) => { if (ot[k]) st[k] = ot[k]; });
       const yr = /^reg(\d)$/.exec(ot.level || '');
       if (yr) st.year = yr[1];
-      if (!st.form) st.form = 'alfred';
+      st.form = ot.workplace === 'monash' ? 'monash' : 'alfred';
       if (!st.position && yr) st.position = 'Registrar';
       if (ot.onboarded || st.name) st.onboarded = true;
       save();
