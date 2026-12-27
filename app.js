@@ -80,7 +80,18 @@
     return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad(m % 60)} min`;
   };
 
-  const activeShift = () => state.shifts.find((s) => !s.end) || null;
+  // An end time can be entered ahead of time, so an on-call is only over once that time has passed.
+  const isOver = (s) => !!s.end && new Date(s.end).getTime() <= Date.now();
+  const isLive = (s) => !s.end || (!isOver(s) && new Date(s.start).getTime() <= Date.now());
+  const activeShift = () => state.shifts.find(isLive) || null;
+  // Why a call time doesn't fit its on-call ('' if it does); an hour's leeway at each end.
+  function outsideShift(time, shift) {
+    if (!shift) return '';
+    const t = new Date(time).getTime();
+    if (t < new Date(shift.start).getTime() - HOUR) return 'That’s before this on-call started';
+    if (shift.end && t > new Date(shift.end).getTime() + HOUR) return 'That’s after this on-call ended — enter the time with Manual';
+    return '';
+  }
   const shiftCalls = (id) => state.calls.filter((c) => c.shiftId === id)
     .sort((a, b) => a.time.localeCompare(b.time));
   // Clause 39A: remote recall is paid a minimum of 1 hour, and further calls within the hour of a paid
@@ -108,7 +119,7 @@
   // and a weekend (Fri 5pm to Mon 8am, 63 h) is 3. Can be overridden per on-call.
   function allowancePeriods(s) {
     if (s.allowancePeriods !== '' && s.allowancePeriods != null && parseInt(s.allowancePeriods, 10) >= 0) return parseInt(s.allowancePeriods, 10);
-    const end = s.end ? new Date(s.end) : new Date();
+    const end = isOver(s) ? new Date(s.end) : new Date();
     return Math.max(1, Math.ceil((end - new Date(s.start)) / (24 * HOUR) - 1e-9));
   }
   function hourlyRate() {
@@ -381,7 +392,7 @@
         const n = shiftCalls(s.id).length;
         return `<button class="row" data-act="open-shift" data-id="${esc(s.id)}">
           <span class="body">
-            <span class="line1">${esc(shiftRange(s))}${s.end ? '' : '<span class="badge">Active</span>'}</span>
+            <span class="line1">${esc(shiftRange(s))}${isLive(s) ? '<span class="badge">Active</span>' : ''}</span>
             <span class="line2">${n} call${n === 1 ? '' : 's'}${s.end ? ' · ' + fmtDur(new Date(s.end) - new Date(s.start)) : ''}${s.sentAt ? ' · ✓ sent' : ''}</span>
           </span><span class="chev" aria-hidden="true">›</span></button>`;
       }).join('')}</div>`;
@@ -396,7 +407,7 @@
         <p class="muted small">On-call period</p>
         <p style="font-size:20px;font-weight:700;margin:2px 0 4px">${esc(shiftRange(s))}</p>
         <p class="muted">${calls.length} call${calls.length === 1 ? '' : 's'}${recalls ? ` · ${recalls} recall${recalls === 1 ? '' : 's'}` : ''}${
-          s.end ? ' · ' + fmtDur(new Date(s.end) - new Date(s.start)) : ' · still active'}</p>
+          isLive(s) ? ' · still active' : ' · ' + fmtDur(new Date(s.end) - new Date(s.start))}</p>
         <div style="margin-top:16px">
           ${s.sentAt ? `<p class="sent-tag">✓ Recall form sent ${esc(fmtDate(s.sentAt))}${EMBED ? ` · <button class="link small" data-act="unsend-shift" data-id="${esc(id)}">Undo</button>` : ''}</p>` : ''}
           <button class="btn primary" data-act="shift-pdf" data-id="${esc(id)}">${EMBED ? 'Create recall claim form' : 'Create recall form (PDF)'}</button>
@@ -686,7 +697,7 @@
   const dayLabel = (k) => new Date(k + 'T12:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
   function shiftDays(shift) {
     if (!shift) return [];
-    const endT = shift.end ? new Date(shift.end) : new Date();
+    const endT = isOver(shift) ? new Date(shift.end) : new Date();
     if (endT - new Date(shift.start) <= 24 * HOUR) return [];
     const out = [], d = new Date(shift.start), last = dayKey(endT);
     d.setHours(12, 0, 0, 0);
@@ -696,7 +707,7 @@
   function homeTime(hhmm, shift, day) {
     const [h, m] = hhmm.split(':').map(Number);
     if (day) { const d = new Date(day + 'T00:00'); d.setHours(h, m, 0, 0); return d.toISOString(); }
-    if (shift && shift.end) {
+    if (shift && isOver(shift)) {
       const d = new Date(shift.start); d.setHours(h, m, 0, 0);
       if (d < new Date(new Date(shift.start).getTime() - HOUR)) d.setDate(d.getDate() + 1);
       return d.toISOString();
@@ -720,11 +731,9 @@
     const isNew = !call;
     const c = call || { time: new Date().toISOString(), type: 'phone', urn: '', patient: '', travel: '', from: '', reason: '', duration: 5, notes: '' };
     const shift = state.shifts.find((s) => s.id === shiftId);
-    // Adding to a finished period: default the time to that period, not to "now".
-    if (isNew && shift && shift.end) c.time = shift.start;
     formCallId = isNew ? '__new' : c.id; formShift = shift;
-    // New calls in a running period start on "Now"; others show the exact time to edit.
-    const ago = isNew && !(shift && shift.end) ? 0 : null;
+    // New calls start on "Now"; existing ones show the exact time to edit.
+    const ago = isNew ? 0 : null;
     const durManual = c.duration !== '' && c.duration != null && !DUR_CHOICES.includes(Number(c.duration));
     // Physical recalls: distances to and from work, remembered from the last one.
     const lastPhys = [...state.calls].filter((x) => x.type === 'recall').sort((a, b) => b.time.localeCompare(a.time))[0] || {};
@@ -750,7 +759,7 @@
         </div>
       </div>
       ${shiftDays(shift).length ? `<label class="cf-field" id="day-group"><span>Day</span>
-        <select name="day">${shiftDays(shift).map((k) => `<option value="${k}" ${k === dayKey(new Date(isNew && !(shift && shift.end) ? Date.now() : c.time)) ? 'selected' : ''}>${esc(dayLabel(k))}</option>`).join('')}</select></label>` : ''}
+        <select name="day">${shiftDays(shift).map((k) => `<option value="${k}" ${k === dayKey(new Date(c.time)) ? 'selected' : ''}>${esc(dayLabel(k))}</option>`).join('')}</select></label>` : ''}
       <div class="cf-field" id="start-group"><span>Started</span>
         <div class="opt-grid" id="time-chips">
           ${[[0, 'Now'], [5, '5 mins ago'], [10, '10 mins ago'], [15, '15 mins ago']].map(([m, label]) => `<button type="button" class="chip ${ago === m ? 'on' : ''}" data-act="time-ago" data-min="${m}">${label}</button>`).join('')}
@@ -791,7 +800,8 @@
       const time = physical ? homeTime(d.leftHome, shift, d.day)
         : agoSel !== '' && agoSel != null ? new Date(Date.now() - Number(agoSel) * 60000).toISOString() : d.time ? homeTime(d.time, shift, d.day) : null;
       if (!time) { toast('Please enter the time of the call'); return false; }
-      if (!physical && shift && new Date(time) < new Date(new Date(shift.start).getTime() - HOUR)) { toast('That’s before this on-call started'); return false; }
+      const outside = physical ? '' : outsideShift(time, shift);
+      if (outside) { toast(outside); return false; }
       const num = (v) => { const n = parseFloat(String(v || '').replace(',', '.')); return n >= 0 ? Math.round(n * 10) / 10 : ''; };
       const fields = {
         time,
@@ -834,11 +844,11 @@
   function startCallWiz(shiftId) {
     const shift = state.shifts.find((x) => x.id === shiftId);
     const lastPhys = [...state.calls].filter((x) => x.type === 'recall').sort((a, b) => b.time.localeCompare(a.time))[0] || {};
-    cw = { shiftId, back: { ...route }, past: !!(shift && shift.end), step: 'type', hist: [], type: '',
-      ago: null, time: toHM(shift && shift.end ? shift.start : Date.now()), manualTime: !!(shift && shift.end),
+    cw = { shiftId, back: { ...route }, step: 'type', hist: [], type: '',
+      ago: null, time: toHM(Date.now()), manualTime: false,
       duration: '', manualDur: false, leftHome: '', backHome: '', kmTo: lastPhys.kmTo ?? '', kmFrom: lastPhys.kmFrom ?? '',
       from: '', otherFrom: false, reason: '', urn: '', patient: '', savedId: null,
-      day: shiftDays(shift).length && !(shift && shift.end) ? dayKey(new Date()) : '' };
+      day: shiftDays(shift).length && !isOver(shift) ? dayKey(new Date()) : '' };
     render(); window.scrollTo(0, 0); $('#view').scrollTop = 0;
   }
   function cwGo(step) {
@@ -992,14 +1002,22 @@
   }
   const cwActions = {
     'cw-type'(el) { cw.type = el.dataset.type; cwGo(cw.type === 'recall' ? 'left' : 'time'); },
-    'cw-ago'(el) { cw.ago = Number(el.dataset.min); cwGo('dur'); },
+    'cw-ago'(el) {
+      const min = Number(el.dataset.min);
+      // Long after the on-call ended, "Now" can't be right: go to typing the time instead.
+      if (outsideShift(Date.now() - min * 60000, state.shifts.find((x) => x.id === cw.shiftId))) {
+        cw.ago = null; cw.manualTime = true; render(); toast('This on-call has ended — enter the call’s time'); return;
+      }
+      cw.ago = min; cwGo('dur');
+    },
     'cw-manual-time'() { cw.manualTime = true; cw.ago = null; render(); },
     'cw-time-typed'() {
       if (!cw.time) { toast('Enter the time'); return; }
       if (cwDays().length && !cw.day) { toast('Choose the day'); return; }
       if (new Date(cwTime()) > new Date(Date.now() + 5 * 60000)) { toast('That time is in the future'); return; }
       const sh = state.shifts.find((x) => x.id === cw.shiftId);
-      if (sh && new Date(cwTime()) < new Date(new Date(sh.start).getTime() - HOUR)) { toast('That’s before this on-call started'); return; }
+      const outside = outsideShift(cwTime(), sh);
+      if (outside) { toast(outside.replace(' — enter the time with Manual', '')); return; }
       cw.ago = null; cwGo('dur');
     },
     'cw-dur'(el) { cw.duration = el.dataset.min; cw.manualDur = false; cwGo('from'); },
@@ -1028,7 +1046,7 @@
     'cw-hospital-next'() { if (!cw.reason.trim()) { toast('Enter which hospital'); return; } cwGo('urn'); },
     'cw-save'() { cwSave(); },
     'cw-back'() {
-      if (cw.step === 'time' && cw.manualTime && !cw.past) { cw.manualTime = false; render(); return; }
+      if (cw.step === 'time' && cw.manualTime) { cw.manualTime = false; render(); return; }
       if (cw.step === 'dur' && cw.manualDur) { cw.manualDur = false; render(); return; }
       if (cw.step === 'from' && cw.otherFrom) { cw.otherFrom = false; render(); return; }
       if (!cw.hist.length) { route = cw.back; cw = null; render(); return; }
@@ -1105,7 +1123,7 @@
       const end = d.end ? fromInput(d.end) : null;
       if (!start) { toast('Please enter a start time'); return false; }
       if (end && end <= start) { toast('End must be after the start'); return false; }
-      if (!end && state.shifts.some((s) => !s.end && s.id !== shift.id)) {
+      if (isLive({ start, end }) && state.shifts.some((s) => isLive(s) && s.id !== shift.id)) {
         toast('Another on-call period is already active'); return false;
       }
       shift.start = start; shift.end = end;
@@ -1345,7 +1363,7 @@
   const isLateShift = (s) => !isMonash() && Date.now() > claimDue(s.start).getTime();
   const dueText = (d) => `${d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })}, 9am`;
   // Finished on-call periods with calls on them that haven't been sent yet.
-  const unsentShifts = () => state.shifts.filter((s) => s.end && !s.sentAt && shiftCalls(s.id).length)
+  const unsentShifts = () => state.shifts.filter((s) => isOver(s) && !s.sentAt && shiftCalls(s.id).length)
     .sort((a, b) => a.start.localeCompare(b.start));
   let pendingSend = null;
 

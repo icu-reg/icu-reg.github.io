@@ -568,7 +568,7 @@
 
   // The on-call section (oncall/) keeps its periods and calls under its own key on this phone.
   function onCallNow() {
-    try { return ((JSON.parse(localStorage.getItem('oncall-log-v1')) || {}).shifts || []).some((s) => !s.end); }
+    try { return ((JSON.parse(localStorage.getItem('oncall-log-v1')) || {}).shifts || []).some((s) => !s.end || (new Date(s.end) > new Date() && new Date(s.start) <= new Date())); }
     catch { return false; }
   }
 
