@@ -749,7 +749,7 @@
           ${[[0, 'Now'], [5, '5 mins ago'], [10, '10 mins ago'], [15, '15 mins ago']].map(([m, label]) => `<button type="button" class="chip ${ago === m ? 'on' : ''}" data-act="time-ago" data-min="${m}">${label}</button>`).join('')}
         </div>
         <button type="button" class="chip manual-opt ${ago === null ? 'on' : ''}" data-act="time-manual">Manual</button>
-        <input type="time" name="time" id="time-input" class="minutes-wide" value="${toHM(c.time)}" data-ago="${ago ?? ''}" ${ago === null ? '' : 'hidden'} required aria-label="Start time">
+        <input type="time" name="time" id="time-input" class="minutes-wide" value="${toHM(c.time)}" data-ago="${ago ?? ''}" data-at="${esc(c.time)}" ${ago === null ? '' : 'hidden'} required aria-label="Start time">
       </div>
       <div class="cf-field" id="dur-group"><span><b id="dur-label">Duration of call</b> <em id="finish-label"></em></span>
         <div class="opt-grid" id="dur-chips">${DUR_CHOICES.map((m) => `<button type="button" class="chip" data-act="dur-pick" data-min="${m}">${m} mins</button>`).join('')}</div>
@@ -776,13 +776,13 @@
     </div>`;
 
     openSheet(isNew ? 'Log a call' : 'Edit call', html, (d) => {
-      // A quick choice ("5 mins ago") counts from when Save is tapped.
-      const agoSel = $('#time-input')?.dataset.ago;
+      // A quick choice ("5 mins ago") is fixed when it's tapped ("Now" to begin with: when the form opened).
+      const { ago: agoSel, at: agoAt } = $('#time-input')?.dataset || {};
       const physical = d.type === 'recall';
       // Physical recalls are logged from leaving home to getting back; that span is the time claimed.
       if (physical && (!d.leftHome || !d.backHome)) { toast('Enter when you left home and got back'); return false; }
       const time = physical ? homeTime(d.leftHome, shift, d.day)
-        : agoSel !== '' && agoSel != null ? new Date(Date.now() - Number(agoSel) * 60000).toISOString() : d.time ? homeTime(d.time, shift, d.day) : null;
+        : agoSel !== '' && agoSel != null ? agoAt : d.time ? homeTime(d.time, shift, d.day) : null;
       if (!time) { toast('Please enter the time of the call'); return false; }
       const outside = physical ? '' : outsideShift(time, shift);
       if (outside) { toast(outside); return false; }
@@ -839,13 +839,13 @@
     if (cw.step !== step) cw.hist.push(cw.step);
     cw.step = step; render(); $('#view').scrollTop = 0;
   }
-  // When the call started: a quick choice counts back from now.
+  // When the call started: a quick choice is fixed at the moment it was tapped.
   const cwDays = () => shiftDays(state.shifts.find((x) => x.id === cw.shiftId));
-  const cwTime = () => (cw.ago != null ? new Date(Date.now() - cw.ago * 60000).toISOString()
+  const cwTime = () => (cw.ago != null ? cw.agoTime
     : cw.time ? homeTime(cw.time, state.shifts.find((x) => x.id === cw.shiftId), cw.day) : null);
   function cwSoFar() {
     const bits = [cw.type === 'recall' ? 'Went in' : 'Remote'];
-    if (cw.type === 'phone' && cw.hist.includes('time')) bits.push(cw.ago != null ? (cw.ago ? `${cw.ago} mins ago` : 'now') : `${cw.day ? dayLabel(cw.day) + ' ' : ''}${t12(cw.time)}`);
+    if (cw.type === 'phone' && cw.hist.includes('time')) bits.push(cw.ago != null ? t12(toHM(cw.agoTime)) : `${cw.day ? dayLabel(cw.day) + ' ' : ''}${t12(cw.time)}`);
     if (cw.type === 'phone' && cw.hist.includes('dur') && cw.duration) bits.push(`${cw.duration} min`);
     if (cw.type === 'recall' && cw.hist.includes('left')) bits.push(`left ${cw.day ? dayLabel(cw.day) + ' ' : ''}${t12(cw.leftHome)}`);
     if (cw.type === 'recall' && cw.hist.includes('back')) bits.push(`back ${t12(cw.backHome)}`);
@@ -992,7 +992,7 @@
       if (outsideShift(Date.now() - min * 60000, state.shifts.find((x) => x.id === cw.shiftId))) {
         cw.ago = null; cw.manualTime = true; render(); toast('This on-call has ended — enter the call’s time'); return;
       }
-      cw.ago = min; cwGo('dur');
+      cw.ago = min; cw.agoTime = new Date(Date.now() - min * 60000).toISOString(); cwGo('dur');
     },
     'cw-manual-time'() { cw.manualTime = true; cw.ago = null; render(); },
     'cw-time-typed'() {
@@ -1338,8 +1338,8 @@
     const due = new Date(PAY_ANCHOR); due.setDate(due.getDate() + k * 14 + 14); due.setHours(9, 0, 0, 0);
     return due;
   }
-  // Pay-period deadlines are Alfred's; Monash's aren't known, so Monash claims are never marked late.
-  const isLateShift = (s) => !isMonash() && Date.now() > claimDue(s.start).getTime();
+  // Alfred and Monash share the same pay cycle and claim deadlines.
+  const isLateShift = (s) => Date.now() > claimDue(s.start).getTime();
   const dueText = (d) => `${d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })}, 9am`;
   // Finished on-call periods with calls on them that haven't been sent yet.
   const unsentShifts = () => state.shifts.filter((s) => isOver(s) && !s.sentAt && shiftCalls(s.id).length)
@@ -1573,7 +1573,8 @@
       const i = $('#time-input');
       if (!i) return;
       i.dataset.ago = el.dataset.min; i.hidden = true;
-      i.value = toHM(Date.now() - Number(el.dataset.min) * 60000);
+      i.dataset.at = new Date(Date.now() - Number(el.dataset.min) * 60000).toISOString();
+      i.value = toHM(i.dataset.at);
       $('#time-chips').querySelectorAll('.chip').forEach((b) => b.classList.toggle('on', b === el));
       $('#sheet-form [data-act=time-manual]').classList.remove('on');
       refreshCallForm();
