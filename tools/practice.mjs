@@ -4,11 +4,11 @@ import { readFileSync as rd, writeFileSync } from 'node:fs';
 const root = new URL('../', import.meta.url);
 const text = (p) => rd(new URL(p, root), 'utf8');
 const data = (p, type) => `data:${type};base64,${rd(new URL(p, root)).toString('base64')}`;
-const icon = data('overtime/icons/claims-192.png', 'image/png');
+const icon = data('overtime/icons/vic-claims-192.png', 'image/png');
 const adapt = (js) => js
   .replace(/\blocalStorage\b/g, '__store').replace(/(?<![\w.'"-])location\b(?=[.\)])/g, '__loc')
   .replace(/\bhistory\.replaceState\(/g, '__hist(').replace(/\bfetch\(FORM_URL\)/g, '__form()')
-  .replace(/(?:\.\.\/)*icons\/(?:claims|icon)-\d+\.png/g, icon);
+  .replace(/(?:\.\.\/)*icons\/(?:vic-claims|icon)-\d+\.png/g, icon);
 const safe = (js) => js.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
 
 function page(file, base) {

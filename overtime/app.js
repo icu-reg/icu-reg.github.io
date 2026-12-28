@@ -208,7 +208,7 @@
       steps = `<p>Open this page on your iPhone in <b>Safari</b>, then tap ${SHARE_ICON} <b>Share</b> → <b>Add to Home Screen</b>.</p>`;
     }
     return `<div class="welcome install-guide">
-      <img src="icons/claims-180.png" alt="" class="welcome-icon">
+      <img src="icons/vic-claims-180.png" alt="" class="welcome-icon">
       <h2>First, add Vic Claims to your Home Screen</h2>
       <p class="muted">It then opens like a normal app, works without signal, and keeps your details, overtime and on-calls saved.</p>
       ${steps}
@@ -974,7 +974,7 @@
     if (welcomeStep === 0 && st.addHospital) return addHospitalView(st.addHospital);
     if (welcomeStep === 0) {
       return `<div class="welcome">
-        <img src="icons/claims-180.png" alt="" class="welcome-icon">
+        <img src="icons/vic-claims-180.png" alt="" class="welcome-icon">
         <h2>Vic Claims</h2>
         <p class="muted">This app aims to make claiming overtime and on call as quick and easy as possible.</p>
         ${dots}
