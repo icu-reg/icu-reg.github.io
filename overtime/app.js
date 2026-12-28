@@ -3,7 +3,7 @@
   'use strict';
 
   const KEY = 'overtime-log-v1';
-  const FORM_URL = 'form/unrostered-overtime-claim.pdf';
+  const formUrl = () => (isGrampians() ? 'form/grampians-claim.pdf' : 'form/unrostered-overtime-claim.pdf');
   const DEFAULT_TO = 'medicalrosters@alfred.org.au';
   const ROWS_PER_FORM = 6;
   const FIRST_HOURS = 2; // first 2 hours of each overtime occasion at 150%, the rest at 200%
@@ -41,6 +41,9 @@
   const reasonsOf = (x) => String(x || '').split(',').map((r) => r.trim()).filter((r) => REASONS[r]).sort();
   const reasonText = (x) => reasonsOf(x).join(', ');
   const hasOther = (x) => reasonsOf(x).includes('6');
+
+  // Grampians Health: one form for overtime, phone calls and recalls (see grampians.js).
+  const isGrampians = () => state.settings.workplace === 'grampians';
 
   // ---------- state ----------
   let state = load();
@@ -123,7 +126,10 @@
   // the period ends.
   const PAY_ANCHOR = '2026-11-16';
   function payPeriod(date) {
-    const a = parseDate(PAY_ANCHOR), d = parseDate(date);
+    const a = parseDate(PAY_ANCHOR);
+    // Grampians: worked out from the last day of a pay period, once they've entered one.
+    if (isGrampians() && state.settings.periodEnd) { a.setTime(parseDate(state.settings.periodEnd)); a.setDate(a.getDate() + 1); }
+    const d = parseDate(date);
     const k = Math.floor(Math.round((d - a) / 864e5) / 14);
     const start = new Date(a); start.setDate(a.getDate() + k * 14);
     const end = new Date(start); end.setDate(start.getDate() + 13);
@@ -136,7 +142,8 @@
   // Teaching-not-provided claims can only be made once their 4 weeks are up, so their deadline
   // follows the pay period they become claimable in, not the teaching date.
   const claimDate = (e) => (e.kind === 'unprovided' ? holdUntil(e) : e.date);
-  const isLate = (e) => Date.now() > payPeriod(claimDate(e)).due.getTime();
+  // Grampians: the claim deadline isn't known, so nothing is called late.
+  const isLate = (e) => !isGrampians() && Date.now() > payPeriod(claimDate(e)).due.getTime();
   function sumOf(entries) {
     return entries.reduce((t, e) => {
       const m = minutesOf(e), p = payFor(e);
@@ -164,7 +171,8 @@
   // One line describing an entry in lists.
   const entrySummary = (e) => (isTeaching(e)
     ? `${KINDS[e.kind]}${e.kind === 'unprovided' ? ' (100%)' : ''}${e.teaching ? `: ${e.teaching}` : ''}`
-    : `${e.kind === 'early' ? 'Early start · ' : ''}reason ${reasonText(e.reason)}`);
+    : `${e.kind === 'early' ? 'Early start · ' : ''}${isGrampians() ? reasonNames(e) : `reason ${reasonText(e.reason)}`}`);
+  const reasonNames = (e) => reasonsOf(e.reason).map((n) => (n === '6' && e.details ? e.details : REASONS[n].short)).join(', ');
 
   let toastTimer;
   function toast(msg) {
@@ -328,7 +336,7 @@
 
   // When days are waiting to send: when they're due, or that they're overdue.
   function deadlineNote(u) {
-    if (!u.length) return '';
+    if (!u.length || isGrampians()) return '';
     // The claim due soonest decides the note.
     const first = [...u].sort((a, b) => claimDate(a).localeCompare(claimDate(b)))[0];
     const p = payPeriod(claimDate(first));
@@ -395,7 +403,7 @@
         ${dueBanners()}
         <div class="choices">
           <button class="choice home-choice main-choice" data-act="wiz-begin"><b>Log overtime</b></button>
-          <button class="choice home-choice main-choice" data-act="send-all"><b>Create claim form</b>${u.length ? `<span>From ${u.length} logged day${u.length === 1 ? '' : 's'}</span>` : ''}</button>
+          <button class="choice home-choice main-choice" data-act="send-all"><b>Create claim form</b>${waitingText(u)}</button>
         </div>
         <button class="btn soft" data-act="go-payslip" style="margin-top:12px">Check my payslip</button>
         ${u.length ? `<h2 class="section-title">Ready to send <span class="muted">· tap to edit</span></h2>
@@ -540,7 +548,7 @@
     if (w.step === 4) {
       const picked = reasonsOf(w.reason);
       return `${head(4, teaching ? 'What were you doing clinically?' : 'Reason for overtime?')}
-        <p class="muted small" style="margin:-8px 4px 10px">Tap all that apply.${teaching ? ' The form lists teaching claims as reason 6 (Other).' : ''}</p>
+        <p class="muted small" style="margin:-8px 4px 10px">Tap all that apply.${teaching && !isGrampians() ? ' The form lists teaching claims as reason 6 (Other).' : ''}</p>
         <div class="choices">${Object.entries(REASONS).map(([n, r]) => `<button class="choice reason-choice ${picked.includes(n) ? 'on' : ''}" data-act="wiz-reason" data-reason="${n}" aria-pressed="${picked.includes(n)}">
           <b class="num">${picked.includes(n) ? '✓' : n}</b><span><b>${esc(r.short)}</b></span></button>`).join('')}</div>
         ${picked.includes('6') ? `<input class="big-input" data-wiz="details" value="${esc(w.details)}" maxlength="60" placeholder="Please specify “Other” (goes on the form)" aria-label="Please specify">` : ''}
@@ -577,6 +585,13 @@
           : `<button class="btn primary huge" data-act="send-all">Create &amp; send claim form</button>
              <button class="btn soft" data-act="wiz-more">Enter more overtime</button>`)}
       </div>`;
+  }
+
+  // Under "Create claim form": what will go on it.
+  function waitingText(u) {
+    const n = waitingOnCalls().length, s = (k) => (k === 1 ? '' : 's');
+    if (!u.length && !n) return '';
+    return `<span>From ${[u.length ? `${u.length} ${n ? 'overtime' : 'logged'} day${s(u.length)}` : '', n ? `${n} on-call${s(n)}` : ''].filter(Boolean).join(' and ')}</span>`;
   }
 
   // The on-call section (oncall/) keeps its periods and calls under its own key on this phone.
@@ -704,7 +719,7 @@
         <input type="hidden" name="reason" value="${esc(reasonsOf(e.reason).join(','))}"></div>
       <input name="details" id="details-input" value="${esc(e.details)}" autocomplete="off" maxlength="60" placeholder="Please specify (for Other)" aria-label="Please specify">
       ${e.kind === 'unprovided' ? '' : `<label class="check"><input type="checkbox" name="ph" ${isPublicHoliday(e) ? 'checked' : ''}><span>Public holiday (paid at 250%)</span></label>`}
-      <label class="ot-field"><span>COVID related</span>
+      <label class="ot-field" ${isGrampians() ? 'hidden' : ''}><span>COVID related</span>
         <select name="covid"><option ${e.covid !== 'Yes' ? 'selected' : ''}>No</option><option ${e.covid === 'Yes' ? 'selected' : ''}>Yes</option></select></label>`;
   }
 
@@ -757,7 +772,7 @@
         }).join('')}</div>` : '<div class="list"><div class="empty">No overtime claims sent yet.</div></div>'}
       <button class="btn soft" data-act="go-payslip">Check my payslip</button>
       <h2 class="section-title">Overtime earnings</h2>
-      <section class="card">${period('This pay period', now)}${period('Last pay period', prev)}
+      <section class="card">${isGrampians() && !state.settings.periodEnd ? '<p class="muted small">Add the last day of a pay period in Settings to see these.</p>' : `${period('This pay period', now)}${period('Last pay period', prev)}`}
         <p class="muted small" style="margin-top:8px">Estimates before tax.</p></section>`;
   }
 
@@ -833,10 +848,11 @@
         <button type="button" class="choice home-choice save-later" data-act="save-past" disabled><b>Save / share PDF</b></button>
       </div>
       <p class="muted small center" style="margin-top:10px">Rebuilt from your saved days and current details.</p>`, null);
-    const meta = claimMeta(f.entries, lateReason);
+    const shifts = isGrampians() ? onCallData().shifts.filter((s) => s.sentAt === f.sentAt) : [];
+    const meta = claimMeta(f.entries, lateReason, shifts);
     pendingSend = { entries: f.entries, meta, file: null, view: 'past', unit, lateReason };
     try {
-      const bytes = await buildPdf(f.entries, unit);
+      const bytes = await (isGrampians() ? buildGrampiansPdf(f.entries, shifts, unit, isoDate(f.sentAt)) : buildPdf(f.entries, unit));
       if (!pendingSend || pendingSend.meta !== meta) return;
       pendingSend.file = new File([bytes], meta.filename, { type: 'application/pdf' });
       document.querySelectorAll('#past-view, [data-act=save-past]').forEach((b) => { b.disabled = false; });
@@ -864,8 +880,8 @@
       ${sel('multiplier', 'Overtime rate for remote recall', [['1.5', 'Time and a half (1.5×)'], ['2', 'Double time (2×)']])}
       <label class="field"><span>Your own hourly rate for on call (optional, overrides level)</span>
         <input data-oncall="customRate" value="${esc(st.customRate)}" autocomplete="off" inputmode="decimal" placeholder="e.g. 63.33"></label>
-      ${sel('cylinders', 'Car (for travel claims)', [['', 'Not set'], ['4', '4 cylinder'], ['6', '6 cylinder']])}
-      ${sel('engine', 'Car engine size (for the km allowance)', [['small', 'Engine under 3800cc — $0.95/km'], ['large', 'Engine 3800cc and over — $1.16/km']])}`;
+      ${isGrampians() ? '' : `${sel('cylinders', 'Car (for travel claims)', [['', 'Not set'], ['4', '4 cylinder'], ['6', '6 cylinder']])}
+      ${sel('engine', 'Car engine size (for the km allowance)', [['small', 'Engine under 3800cc — $0.95/km'], ['large', 'Engine 3800cc and over — $1.16/km']])}`}`;
   }
 
   function meView() {
@@ -880,9 +896,11 @@
         <select data-setting="level"><option value="">Choose…</option>${LEVELS.map(([id, name, , , code]) => `<option value="${id}" ${st.level === id ? 'selected' : ''}>${esc(name)} (${code})</option>`).join('')}</select></label>
       ${f('customRate', 'Your own hourly rate (optional, overrides level)', 'inputmode="decimal" placeholder="e.g. 63.33"')}
       <p class="muted small" style="margin:-6px 4px 0">Rates from the AMA Victoria Doctors in Training Agreement 2022–2026 (as at ${RATES_FROM}) plus the 6% MOU increase. Each day: first 2 hours at 150%, then 200%.</p>
+      ${isGrampians() ? `<label class="field" style="margin-top:14px"><span>Last day of any pay period (for “Period Ending” on the form)</span>
+        <input type="date" data-setting="periodEnd" value="${esc(st.periodEnd)}"></label>` : ''}
       ${isRegistrar() ? onCallSettings() : ''}
       <h2 class="section-title">Email</h2>
-      ${f('emailTo', 'Send claims to', `type="email" inputmode="email" autocapitalize="off" placeholder="${DEFAULT_TO}"`)}
+      ${f('emailTo', 'Send claims to', `type="email" inputmode="email" autocapitalize="off" placeholder="${isGrampians() ? 'Where your claims go' : DEFAULT_TO}"`)}
       <h2 class="section-title">Signature</h2>
       <div class="card center">
         ${st.signature ? `<img class="sigpreview" src="${esc(st.signature)}" alt="Your signature">
@@ -964,7 +982,8 @@
   }
 
   // Setting up a second hospital: the first one is put away, and the hospital is already chosen.
-  const firstHospital = () => Hospitals.others().find(Hospitals.saved);
+  // With more than two, Cancel goes back to the one they came from.
+  const firstHospital = () => [state.settings.cameFrom, ...Hospitals.others()].find((id) => id && Hospitals.saved(id));
   let welcomeStep = !state.settings.onboarded && firstHospital() ? 1 : 0;
   function welcomeView() {
     const st = state.settings;
@@ -1013,7 +1032,7 @@
     if (welcomeStep === 3) {
       return `<div class="welcome">
         <h2>Your signature</h2>
-        <p class="muted">Draw your signature with your finger. This will be automatically added to your ${st.workplace === 'monash' ? 'recall' : 'overtime'} form.</p>
+        <p class="muted">Draw your signature with your finger. This will be automatically added to your ${{ monash: 'recall', grampians: 'claim' }[st.workplace] || 'overtime'} form.</p>
         ${dots}
         <canvas id="sigpad" class="sigpad"></canvas>
         <button class="btn outline" data-act="clear-pad" style="margin-top:10px">Clear</button>
@@ -1104,6 +1123,7 @@
     const dlg = $('#sheet');
     if (dlg.close) dlg.close(); else dlg.removeAttribute('open');
     sheetSubmit = null; pendingSend = null;
+    if (claimFromOnCall) location.href = 'oncall/';
   }
   $('#sheet-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1111,7 +1131,7 @@
     const data = Object.fromEntries(new FormData(e.target).entries());
     if (sheetSubmit(data) !== false) { closeSheet(); render(); }
   });
-  $('#sheet').addEventListener('cancel', () => { sheetSubmit = null; pendingSend = null; });
+  $('#sheet').addEventListener('cancel', () => { sheetSubmit = null; pendingSend = null; if (claimFromOnCall) location.href = 'oncall/'; });
 
   function editSheet(entry) {
     openSheet('Edit overtime', `<div class="ot">${entryFields(entry)}
@@ -1145,7 +1165,7 @@
   let templateBytes = null;
   async function template() {
     if (!templateBytes) {
-      const res = await fetch(FORM_URL);
+      const res = await fetch(formUrl());
       if (!res.ok) throw new Error('form');
       templateBytes = await res.arrayBuffer();
     }
@@ -1232,19 +1252,21 @@
 
   // Gmail on iPhone squashes shared text into one paragraph and uses the file name as the subject,
   // so the message is written as sentences that read well either way, and the file is named like a subject.
-  function claimMeta(entries, lateReason = '') {
+  function claimMeta(entries, lateReason = '', shifts = []) {
     const st = state.settings;
     const sorted = [...entries].sort(byWhen);
-    const first = sorted[0].date, last = sorted[sorted.length - 1].date;
+    const days = [...sorted.map((e) => e.date), ...callsOf(shifts).map((c) => isoDate(c.time))].sort();
+    const first = days[0], last = days[days.length - 1];
     const range = first === last ? ddmm(first) : `${ddmm(first)}–${ddmm(last)}`;
     const t = sumOf(sorted);
     const who = (st.name || '').trim();
     const shortDay = (d) => parseDate(d).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
     const dates = first === last ? shortDay(first) : `${shortDay(first)} to ${shortDay(last)}`;
-    const subject = `Unrostered overtime claim – ${who || 'Doctor'} – ${dates}`;
+    const kind = !shifts.length ? 'overtime' : entries.length ? 'overtime and recall' : 'recall';
+    const subject = `${isGrampians() ? kind[0].toUpperCase() + kind.slice(1) : 'Unrostered overtime'} claim – ${who || 'Doctor'} – ${dates}`;
     // Gmail on iPhone joins these lines into one: "Hello MWU - please see the attached overtime form, Many thanks, Name"
     // Gmail joins the lines: "Hello MWU - please see the attached overtime form. Reason for late submission: … Many thanks, Name"
-    const body = lateReason
+    const body = isGrampians() ? `Hello - please see the attached ${kind} claim form,\n\nMany thanks,\n${who}` : lateReason
       ? `Hello MWU - please see the attached overtime form.\n\nReason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.\n\nMany thanks,\n${who}`
       : `Hello MWU - please see the attached overtime form,\n\nMany thanks,\n${who}`;
     const filename = `${subject.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
@@ -1253,7 +1275,75 @@
 
   // ---------- sending ----------
   let pendingSend = null;
-  const recipient = () => (state.settings.emailTo || '').trim() || DEFAULT_TO;
+  const recipient = () => (state.settings.emailTo || '').trim() || (isGrampians() ? '' : DEFAULT_TO);
+
+  // ---------- Grampians Health: one claim for overtime and on call ----------
+  const waitingOnCalls = () => {
+    if (!isGrampians() || !isRegistrar()) return [];
+    const d = onCallData();
+    return d.shifts.filter((s) => s.end && new Date(s.end) <= new Date() && !s.sentAt && d.calls.some((c) => c.shiftId === s.id));
+  };
+  // The calls that go on the form: recalls and paid phone calls, or every call if that's chosen in Settings.
+  function callsOf(shifts) {
+    const d = onCallData(), ids = new Set(shifts.map((s) => s.id)), paid = Hospitals.paidInfo(d.calls);
+    return d.calls.filter((c) => ids.has(c.shiftId) && (c.type === 'recall' || d.settings.include === 'all' || paid.get(c.id).paid));
+  }
+  function grampiansRow(e) {
+    const why = reasonNames(e), t = e.teaching || 'Teaching';
+    const what = e.kind === 'unprovided' ? `${t}: ${e.cause === 'missed' ? 'missed' : 'cancelled'}, not rescheduled within 4 weeks; teaching time at ordinary rate`
+      : e.kind === 'cancelled' ? `${t}: teaching cancelled; clinical work instead (${why})`
+        : e.kind === 'missed' ? `${t}: missed due to clinical load (${why})` : `${e.kind === 'early' ? 'Early start: ' : ''}${why}`;
+    return { at: e.date + e.start, period: claimDate(e), date: e.date, urn: '', what, start: e.start, end: e.finish, tick: 'ot' };
+  }
+  function buildGrampiansPdf(entries, shifts, unit, submitted) {
+    const rows = [...entries.map(grampiansRow), ...callsOf(shifts).map((c) => {
+      const mins = Number(c.duration) || 0, recall = c.type === 'recall', date = isoDate(c.time);
+      return { at: date + hhmm(c.time), period: date, date, urn: (c.urn || '').trim(), what: (c.reason || '').trim() || (recall ? 'Return to hospital' : 'Phone advice'),
+        start: hhmm(c.time), end: mins ? hhmm(new Date(c.time).getTime() + mins * 60000) : '', tick: recall ? 'recall' : 'phone' };
+    })].sort((a, b) => a.at.localeCompare(b.at));
+    // A sheet covers one pay period, so claims from different ones go on separate sheets.
+    const sheets = new Map();
+    rows.forEach((r) => {
+      const end = state.settings.periodEnd ? payPeriod(r.period).end : '';
+      if (!sheets.has(end)) sheets.set(end, { periodEnd: end, rows: [] });
+      sheets.get(end).rows.push({ ...r, date: `${parseDate(r.date).toLocaleDateString('en-AU', { weekday: 'short' })} ${ddmm(r.date)}` });
+    });
+    const sorted = [...sheets.values()].sort((a, b) => a.periodEnd.localeCompare(b.periodEnd));
+    return template().then((bytes) => window.Grampians.buildPdf(bytes, sorted, state.settings, unit, submitted));
+  }
+  function askGrampians(entries, shifts) {
+    const st = state.settings;
+    const latest = [...entries.map(claimDate), ...callsOf(shifts).map((c) => isoDate(c.time))].sort().pop();
+    openSheet('Claim form', `
+      <label class="field"><span>Unit (optional)</span>
+        <select name="unit"><option value="">Leave blank</option>${window.Grampians.units(st.level).map((u) => `<option value="${esc(u.name)}" ${st.claimUnit === u.name ? 'selected' : ''}>${esc(u.name)} (${u.code})</option>`).join('')}</select></label>
+      <label class="field"><span>Pay period ending (optional)</span>
+        <input type="date" name="periodEnd" value="${st.periodEnd ? payPeriod(latest).end : ''}"></label>
+      <p class="muted small" style="margin:-6px 4px 0">The last day of the pay period, from your payslip. After the first time the app works it out for you.</p>
+      <button type="submit" class="btn primary huge" style="margin-top:14px">Continue</button>`, (d) => {
+      st.claimUnit = d.unit || ''; st.periodEnd = d.periodEnd || ''; save();
+      openSend(entries, st.claimUnit, '', shifts);
+      return false;
+    }, 'Next');
+    $('#sheet-save').style.visibility = 'hidden';
+  }
+  function grampiansSummary(p) {
+    const calls = callsOf(p.shifts), recalls = calls.filter((c) => c.type === 'recall').length, phones = calls.length - recalls;
+    const n = (k, word) => (k ? `${k} ${word}${k === 1 ? '' : 's'}` : '');
+    const ends = state.settings.periodEnd ? [...new Set([...p.entries.map(claimDate), ...calls.map((c) => isoDate(c.time))].map((d) => payPeriod(d).end))].sort() : [];
+    return `<p><b>${[n(p.entries.length, 'overtime day'), n(phones, 'phone call'), n(recalls, 'recall')].filter(Boolean).join(' · ')}</b></p>
+      <p class="muted small" style="margin-top:2px">${ends.length ? `Pay period ending ${ends.map((d) => esc(shortDate(d))).join(' and ')}${ends.length > 1 ? ' (a sheet for each)' : ''}` : 'Pay period left blank'}</p>`;
+  }
+  // Opened from the on-call section: '?claim=all' or the on-calls picked there. Closing goes back.
+  let claimFromOnCall = false;
+  function openClaimFromOnCall(which) {
+    if (!isGrampians()) return;
+    const all = which === 'all', ids = which.split(',');
+    const shifts = all ? waitingOnCalls() : onCallData().shifts.filter((s) => ids.includes(s.id));
+    if (!shifts.length) return;
+    claimFromOnCall = true;
+    askGrampians(all ? unsent() : [], shifts);
+  }
 
   // Before building the form: which unit goes in the form's Department box.
   function askUnit(entries) {
@@ -1282,14 +1372,14 @@
     if (state.settings.lastUnit == null) setTimeout(() => $('#sheet-form [name=unit]')?.focus(), 80);
   }
 
-  async function openSend(entries, unit = '', lateReason = '') {
-    if (!entries.length) { toast('Nothing to send'); return; }
-    const meta = claimMeta(entries, lateReason);
-    pendingSend = { entries, meta, file: null, view: 'choose', failed: false, unit, lateReason };
+  async function openSend(entries, unit = '', lateReason = '', shifts = []) {
+    if (!entries.length && !shifts.length) { toast('Nothing to send'); return; }
+    const meta = claimMeta(entries, lateReason, shifts);
+    pendingSend = { entries, shifts, meta, file: null, view: 'choose', failed: false, unit, lateReason };
     openSheet('Claim form', '', null);
     renderSend();
     try {
-      const bytes = await buildPdf(entries, unit);
+      const bytes = await (isGrampians() ? buildGrampiansPdf(entries, shifts, unit, isoDate(new Date())) : buildPdf(entries, unit));
       if (!pendingSend || pendingSend.meta !== meta) return;
       pendingSend.file = new File([bytes], meta.filename, { type: 'application/pdf' });
     } catch (e) {
@@ -1306,14 +1396,15 @@
     if (!p || !body) return;
     const ready = !!p.file;
     const wait = ready ? '' : 'disabled';
-    const summary = `<p><b>${p.entries.length} day${p.entries.length === 1 ? '' : 's'}</b> · ${fmtMins(p.meta.total.mins)}${hourlyRate() ? ` · ${money(p.meta.total.amount)}` : ''}</p>`;
+    const summary = isGrampians() ? grampiansSummary(p) : `<p><b>${p.entries.length} day${p.entries.length === 1 ? '' : 's'}</b> · ${fmtMins(p.meta.total.mins)}${hourlyRate() ? ` · ${money(p.meta.total.amount)}` : ''}</p>`;
     if (p.view === 'email') {
       body.innerHTML = `${summary}
         <button type="button" class="btn outline preview-btn" data-act="preview-claim" ${wait}>Preview the form</button>
         <ol class="send-steps">
-          <li class="addr-step"><span class="n">1</span><div><b>Copy the email address</b></div>
+          ${recipient() ? `<li class="addr-step"><span class="n">1</span><div><b>Copy the email address</b></div>
             <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button>
-            <span class="addr">${esc(recipient())}</span></li>
+            <span class="addr">${esc(recipient())}</span></li>` : `<li><span class="n">1</span><label class="field" style="flex:1;margin:0"><span>Who does it go to? (remembered)</span>
+            <input type="email" inputmode="email" autocapitalize="off" autocomplete="off" data-setting="emailTo" value="${esc(state.settings.emailTo)}" placeholder="Email address"></label></li>`}
           <li><span class="n">2</span><div><b>Open email</b></div>
             <button type="button" class="btn primary" data-act="share-claim" id="share-btn" ${wait}>${ready ? 'Open' : 'Wait…'}</button></li>
           <li><span class="n">3</span><div><b>Paste the address into “To”</b></div></li>
@@ -1324,7 +1415,7 @@
     }
     body.innerHTML = `${summary}
       <div class="choices" style="margin-top:14px">
-        <button type="button" class="choice home-choice" data-act="send-view" data-view="email" ${wait}><b>Email direct to MWU</b></button>
+        <button type="button" class="choice home-choice" data-act="send-view" data-view="email" ${wait}><b>${isGrampians() ? 'Email the form' : 'Email direct to MWU'}</b></button>
         <button type="button" class="choice home-choice save-later" data-act="save-pdf" id="save-pdf-btn" ${wait}><b>Save form to send later</b></button>
       </div>
       ${ready ? '' : `<p class="muted small center" style="margin-top:12px">${p.failed ? 'Could not build the form. Check your signal, then close and try again.' : 'Preparing your form…'}</p>`}
@@ -1333,12 +1424,13 @@
 
   function askIfSent(saved = false) {
     if (!pendingSend) return;
-    const n = pendingSend.entries.length === 1 ? 'this day' : `these ${pendingSend.entries.length} days`;
+    const count = pendingSend.entries.length + (pendingSend.shifts || []).length;
+    const n = isGrampians() ? (count === 1 ? 'this claim' : 'these claims') : count === 1 ? 'this day' : `these ${count} days`;
     openSheet(saved ? 'Form saved' : 'Did it send?', saved
-      ? `<p style="margin-bottom:16px">Mark ${n} as claimed, so ${pendingSend.entries.length === 1 ? 'it doesn’t' : 'they don’t'} go on your next form too?</p>
+      ? `<p style="margin-bottom:16px">Mark ${n} as claimed, so ${count === 1 ? 'it doesn’t' : 'they don’t'} go on your next form too?</p>
         <button type="button" class="btn primary huge" data-act="mark-sent">Yes, mark as claimed</button>
-        <button type="button" class="btn outline" data-act="sheet-cancel">No, keep ${pendingSend.entries.length === 1 ? 'it' : 'them'} for next time</button>`
-      : `<p style="margin-bottom:16px">Mark ${n} as sent so ${pendingSend.entries.length === 1 ? 'it moves' : 'they move'} out of “Not sent yet”?</p>
+        <button type="button" class="btn outline" data-act="sheet-cancel">No, keep ${count === 1 ? 'it' : 'them'} for next time</button>`
+      : `<p style="margin-bottom:16px">Mark ${n} as sent so ${count === 1 ? 'it moves' : 'they move'} out of “Not sent yet”?</p>
         <button type="button" class="btn primary huge" data-act="mark-sent">Yes, mark as sent</button>
         <button type="button" class="btn outline" data-act="sheet-cancel">Not yet</button>`, null);
   }
@@ -1348,11 +1440,19 @@
   }
 
   // Adds one to the anonymous total of claims made (see usage.js).
-  const countClaim = (p) => { if (window.Usage && window.Usage.claim('overtime', p.entries)) save(); };
+  const countClaim = (p) => {
+    if (!window.Usage) return;
+    if (p.entries.length && window.Usage.claim('overtime', p.entries)) save();
+    if ((p.shifts || []).length) {
+      const d = onCallData(), ids = p.shifts.map((s) => s.id);
+      if (window.Usage.claim('on-call', d.shifts.filter((s) => ids.includes(s.id)))) saveOnCallData(d);
+    }
+  };
   // Called straight from the tap so iOS allows the share sheet.
   function shareClaim() {
     const p = pendingSend;
     if (!p || !p.file) return;
+    if (!recipient()) { toast('Enter the email address first'); $('#sheet [data-setting=emailTo]')?.focus(); return; }
     copyText(recipient());
     countClaim(p);
     if (navigator.canShare && navigator.canShare({ files: [p.file] })) {
@@ -1390,7 +1490,8 @@
         const oc = data && (hasOt ? data.oncall : data);
         const hasOc = !!oc && Array.isArray(oc.shifts) && Array.isArray(oc.calls);
         if (!hasOt && !hasOc) throw new Error('bad');
-        if ((hasOt && (data.settings || {}).workplace === 'monash') || (hasOc && (oc.settings || {}).form === 'monash')) { toast('That backup is for Monash Health — change hospital first'); return; }
+        const from = hasOt ? (data.settings || {}).workplace || 'alfred' : (oc.settings || {}).form || 'alfred';
+        if (from !== Hospitals.current()) { toast(`That backup is for ${Hospitals.short(from)} — change hospital first`); return; }
         const what = [hasOt ? `${data.entries.length} overtime days` : '', hasOc ? `${oc.shifts.length} on-call periods, ${oc.calls.length} calls` : ''].filter(Boolean).join(', ');
         if (!confirm(`Replace ${hasOt && hasOc ? 'everything' : hasOt ? 'the overtime' : 'the on-call records'} on this phone with the backup (${what})?`)) return;
         if (hasOt) state = { settings: { ...(data.settings || {}), onboarded: true }, entries: data.entries };
@@ -1556,7 +1657,8 @@
       save(); wiz = newWiz(); render(); scrollTop(); toast('Removed');
     },
     'send-all'() {
-      const u = unsent();
+      const u = unsent(), oc = waitingOnCalls();
+      if (isGrampians() && (u.length || oc.length)) { askGrampians(u, oc); return; }
       if (!u.length) { toast('Nothing logged yet — tap Log overtime first'); return; }
       askUnit(u);
     },
@@ -1629,6 +1731,11 @@
         const x = state.entries.find((y) => y.id === e.id);
         if (x) Object.assign(x, { sentAt: now, sentUnit: pendingSend.unit || '', lateReason: pendingSend.lateReason || '' });
       });
+      if ((pendingSend.shifts || []).length) {
+        const d = onCallData(), ids = pendingSend.shifts.map((s) => s.id);
+        d.shifts.forEach((s) => { if (ids.includes(s.id)) Object.assign(s, { sentAt: now, paidAt: null, sentUnit: pendingSend.unit || '', lateReason: '' }); });
+        saveOnCallData(d);
+      }
       if (wiz && wiz.step === 5) wiz = null;
       save(); closeSheet(); render(); toast('Marked as sent');
     },
@@ -1914,4 +2021,5 @@
   if (state.settings.onboarded && state.settings.addHospital && Date.now() - (state.settings.addHospital.at || 0) > 36e5) { delete state.settings.addHospital; save(); }
   render();
   maybeNewYear();
+  if (window.OT_CLAIM && state.settings.onboarded) openClaimFromOnCall(window.OT_CLAIM);
 })();

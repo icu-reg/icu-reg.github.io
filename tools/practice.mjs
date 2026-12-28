@@ -7,7 +7,7 @@ const data = (p, type) => `data:${type};base64,${rd(new URL(p, root)).toString('
 const icon = data('overtime/icons/vic-claims-192.png', 'image/png');
 const adapt = (js) => js
   .replace(/\blocalStorage\b/g, '__store').replace(/(?<![\w.'"-])location\b(?=[.\)])/g, '__loc')
-  .replace(/\bhistory\.replaceState\(/g, '__hist(').replace(/\bfetch\(FORM_URL\)/g, '__form()')
+  .replace(/\bhistory\.replaceState\(/g, '__hist(').replace(/\bfetch\(formUrl\(\)\)/g, '__form(formUrl())')
   .replace(/(?:\.\.\/)*icons\/(?:vic-claims|icon)-\d+\.png/g, icon);
 const safe = (js) => js.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
 
@@ -50,7 +50,7 @@ const runtime = () => {
   };
   window.__loc = { get href() { return url.href; }, set href(v) { go(v); }, get search() { return url.search; }, get pathname() { return url.pathname; }, get origin() { return url.origin; }, protocol: 'practice:', replace: go, assign: go, reload: () => go(url.href) };
   window.__hist = () => { url = new URL(url.pathname, url); };
-  window.__form = async () => new Response(Uint8Array.from(atob(FORM), (c) => c.charCodeAt(0)));
+  window.__form = async (f) => new Response(Uint8Array.from(atob(FORMS[f]), (c) => c.charCodeAt(0)));
   for (const k of ['share', 'canShare']) try { Object.defineProperty(navigator, k, { value: undefined, configurable: true }); } catch {}
   try { Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }); } catch {}
   // Some viewers block pop-up questions, which then answer "no" straight away: treat those as yes.
@@ -65,7 +65,7 @@ const runtime = () => {
   const at = (h) => new Date(Date.now() + h * 36e5).toISOString();
   const day = (n) => { const d = new Date(Date.now() - n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const start = {
-    registrar: ['Registrar', 'reg3', 'alfred'], oncall: ['Registrar, on call now', 'reg3', 'alfred'], monash: ['Monash registrar', 'reg3', 'monash'],
+    registrar: ['Registrar', 'reg3', 'alfred'], oncall: ['Registrar, on call now', 'reg3', 'alfred'], monash: ['Monash registrar', 'reg3', 'monash'], grampians: ['Grampians registrar', 'reg3', 'grampians'],
     hmo: ['HMO (overtime only)', 'hmo2', 'alfred'], fresh: ['New user: set-up'],
   };
   let who = 'registrar';
@@ -103,5 +103,5 @@ const runtime = () => {
 };
 const js = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
 const pages = { overtime: page('overtime/index.html', 'overtime/'), oncall: page('overtime/oncall/index.html', 'overtime/oncall/') };
-const form = rd(new URL('overtime/form/unrostered-overtime-claim.pdf', root)).toString('base64');
-writeFileSync(process.argv[2], `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vic Claims practice</title></head><body><script>const PAGES = ${js(pages)}, FORM = ${js(form)};\n(${runtime})();</script></body></html>`);
+const forms = Object.fromEntries(['form/unrostered-overtime-claim.pdf', 'form/grampians-claim.pdf'].map((f) => [f, rd(new URL('overtime/' + f, root)).toString('base64')]));
+writeFileSync(process.argv[2], `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vic Claims practice</title></head><body><script>const PAGES = ${js(pages)}, FORMS = ${js(forms)};\n(${runtime})();</script></body></html>`);

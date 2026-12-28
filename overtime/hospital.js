@@ -5,13 +5,13 @@
   const OT = 'overtime-log-v1', OC = 'oncall-log-v1', SECTION = 'ot-last-section', SAVED = 'ot-hospital-';
   // Workplaces the app has a claim form for. More hospitals can be added here as their forms arrive.
   // Monash Health has only its recall form, so Monash doctors get the on-call section alone.
-  const LIST = [['alfred', 'Bayside Health - Alfred'], ['monash', 'Monash Health']];
+  const LIST = [['alfred', 'Bayside Health - Alfred'], ['monash', 'Monash Health'], ['grampians', 'Grampians Health']];
   // The other health services covered by the EBA (Doctors in Training agreement 2022-2026, Appendix 1). Not set up yet:
   // each needs its recall claim form and pay cycle.
   const PENDING = ['Albury Wodonga Health (Wodonga)', 'Austin Health', 'Bairnsdale Regional Health Service', 'Barwon Health',
     'Bass Coast Health', 'Bendigo Health', 'Calvary Health Care Bethlehem', 'Central Gippsland Health', 'East Grampians Health Service',
     'Eastern Health', 'Echuca Regional Health', 'Forensicare', 'Gippsland Southern Health Service', 'Goulburn Valley Health',
-    'Grampians Health', 'Latrobe Regional Hospital', 'Melbourne Health (Royal Melbourne Hospital)', 'Mercy Hospitals Victoria',
+    'Latrobe Regional Hospital', 'Melbourne Health (Royal Melbourne Hospital)', 'Mercy Hospitals Victoria',
     'Mildura Base Public Hospital', 'NCN Health', 'Northeast Health Wangaratta', 'Northern Health', 'Peninsula Health',
     'Peter MacCallum Cancer Institute', 'Portland District Health', 'Royal Children’s Hospital', 'Royal Victorian Eye and Ear Hospital',
     'Royal Women’s Hospital', 'South West Healthcare', 'St Vincent’s Hospital Melbourne', 'Swan Hill District Health',
@@ -24,7 +24,7 @@
     '2027-01-01', '2027-01-26', '2027-03-08', '2027-03-26', '2027-03-27', '2027-03-28', '2027-03-29', '2027-04-25',
     '2027-06-14', '2027-09-24', '2027-11-02', '2027-12-25', '2027-12-26', '2027-12-27', '2027-12-28',
   ]);
-  const SHORT = { alfred: 'Alfred', monash: 'Monash Health' };
+  const SHORT = { alfred: 'Alfred', monash: 'Monash Health', grampians: 'Grampians Health' };
   const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const settings = () => (read(OT) || {}).settings || {};
   // People who set up before the app asked where they work are all at the Alfred.
@@ -49,7 +49,7 @@
         put(OT, JSON.stringify(next.overtime));
       } else {
         // New hospital: keep what belongs to the person, ask again for what belongs to the job.
-        const fresh = { workplace: id };
+        const fresh = { workplace: id, cameFrom: from };
         ['name', 'level', 'signature', 'skipInstallGuide', 'hideInstall', 'yearGreeted'].forEach((k) => { if (st[k] != null) fresh[k] = st[k]; });
         const car = {}, ocs = (oc && oc.settings) || {};
         ['cylinders', 'engine'].forEach((k) => { if (ocs[k]) car[k] = ocs[k]; });
@@ -66,6 +66,27 @@
     }
   }
 
+  // Which calls are paid. Clause 39A: remote recall is paid a minimum of 1 hour, and further calls within the hour of a paid
+  // call attract no extra payment. Each paid call covers a block: from its start for 1 hour, or for as
+  // long as it ran if longer. A call starting at or after the block's end is paid. A call that starts
+  // inside the block but is still going when it ends is paid too, from the block's end (e.g. paid
+  // block ends 6:30, call 6:10 for 30 min: paid from 6:30). Physical recalls are always claimable.
+  function paidInfo(calls) {
+    const HOUR = 36e5, info = new Map();
+    let until = -Infinity;
+    [...calls].sort((a, b) => a.time.localeCompare(b.time)).forEach((c) => {
+      if (c.type === 'recall') { info.set(c.id, { paid: true, hours: 0 }); return; }
+      const t = Math.floor(new Date(c.time).getTime() / 60000) * 60000;
+      const end = t + (Number(c.duration) || 0) * 60000;
+      const from = t >= until ? t : end > until ? until : null;
+      if (from == null) { info.set(c.id, { paid: false, until }); return; }
+      const hours = Math.max(1, (end - from) / HOUR);
+      until = from + hours * HOUR;
+      info.set(c.id, { paid: true, hours, from, carried: from !== t, until });
+    });
+    return info;
+  }
+
   // The Settings card, the same in both sections.
   const card = () => `<h2 class="section-title">Hospital</h2>
     <div class="card">
@@ -80,22 +101,17 @@
   function sheet() {
     const here = short(current());
     const onNow = ((read(OC) || {}).shifts || []).some((s) => !s.end || (new Date(s.end) > new Date() && new Date(s.start) <= new Date()));
-    return others().map((id) => (saved(id)
-      ? `<p style="margin-bottom:12px">You’re already set up for <b>${short(id)}</b>, so you can switch straight over.</p>
-        <p class="muted small" style="margin-bottom:16px">Your ${here} details and records stay saved for when you switch back.</p>
-        ${onNow ? `<p class="note" style="margin-bottom:16px">You’re on call at ${here}. That on-call keeps running, but you’ll need to switch back to log its calls.</p>` : ''}
-        <button type="button" class="btn primary huge" data-act="hospital-switch" data-to="${id}">Switch to ${short(id)}</button>`
-      : `<p class="note" style="margin-bottom:12px"><b>You’ll need to set up again for ${short(id)}</b>, including your employee number there.</p>
-        <p class="muted small" style="margin-bottom:16px">Your ${here} details and records are kept. Once both are set up, you can switch between them without setting up again.</p>
-        ${onNow ? `<p class="note" style="margin-bottom:16px">You’re on call at ${here}. That on-call keeps running, but you’ll need to switch back to log its calls.</p>` : ''}
-        <button type="button" class="btn primary huge" data-act="hospital-switch" data-to="${id}">Set up ${short(id)}</button>`)).join('')
-      + '<button type="button" class="btn outline" data-act="sheet-cancel">Cancel</button>';
+    return `<div class="choices" style="margin-bottom:14px">${others().map((id) => `<button type="button" class="choice" data-act="hospital-switch" data-to="${id}"><b>${short(id)}</b>
+        <span>${saved(id) ? 'Already set up' : 'Needs setting up'}</span></button>`).join('')}</div>
+      <p class="muted small" style="margin-bottom:12px">Your ${here} details and records are kept for when you switch back. Setting up a new hospital includes your employee number there.</p>
+      ${onNow ? `<p class="note" style="margin-bottom:12px">You’re on call at ${here}. That on-call keeps running, but you’ll need to switch back to log its calls.</p>` : ''}
+      <button type="button" class="btn outline" data-act="sheet-cancel">Cancel</button>`;
   }
   // The questions for adding a hospital are in the Overtime app; an unfinished one is picked up again for an hour.
   const newRequest = () => ({ step: 1, hospital: '', claimsTo: '', lastPaid: '', from: '', to: '', at: Date.now() });
   function eraseEverything() {
-    const other = others().find(saved);
-    if (!confirm(`Erase ALL overtime, on-call periods, calls and details from this phone${other ? `, including everything saved for ${short(other)}` : ''}?`)) return false;
+    const other = others().filter(saved).map(short).join(' and ');
+    if (!confirm(`Erase ALL overtime, on-call periods, calls and details from this phone${other ? `, including everything saved for ${other}` : ''}?`)) return false;
     if (!confirm('Are you sure? This cannot be undone.')) return false;
     eraseSaved();
     [OT, OC, SECTION].forEach((k) => { try { localStorage.removeItem(k); } catch {} });
@@ -117,5 +133,5 @@
     LIST.forEach(([id]) => { const kept = read(SAVED + id); if (kept && clearOldPatients(kept.oncall)) localStorage.setItem(SAVED + id, JSON.stringify(kept)); });
   } catch {}
 
-  window.Hospitals = { DISCLAIMER, PUBLIC_HOLIDAYS, LIST, PENDING, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved, eraseEverything, newRequest };
+  window.Hospitals = { DISCLAIMER, PUBLIC_HOLIDAYS, LIST, PENDING, paidInfo, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved, eraseEverything, newRequest };
 })();

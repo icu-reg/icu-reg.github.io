@@ -46,10 +46,10 @@
   }
   // Monash Health doctors use only the on-call section, so their details are edited here
   // and copied back to the Overtime app's settings, which the boot sync reads from.
-  function isMonash() {
-    if (!EMBED) return false;
-    try { return ((JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {}).workplace === 'monash'; } catch { return false; }
-  }
+  const isMonash = () => EMBED && otSettings().workplace === 'monash';
+  // Grampians Health has one form for overtime and on call, made in the Overtime app.
+  const isGrampians = () => EMBED && otSettings().workplace === 'grampians';
+  function otSettings() { try { return (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {}; } catch { return {}; } }
   function pushDetailsToOvertime() {
     const all = JSON.parse(localStorage.getItem('overtime-log-v1')) || {};
     const ot = all.settings || (all.settings = {}), st = state.settings;
@@ -94,26 +94,7 @@
   }
   const shiftCalls = (id) => state.calls.filter((c) => c.shiftId === id)
     .sort((a, b) => a.time.localeCompare(b.time));
-  // Clause 39A: remote recall is paid a minimum of 1 hour, and further calls within the hour of a paid
-  // call attract no extra payment. Each paid call covers a block: from its start for 1 hour, or for as
-  // long as it ran if longer. A call starting at or after the block's end is paid. A call that starts
-  // inside the block but is still going when it ends is paid too, from the block's end (e.g. paid
-  // block ends 6:30, call 6:10 for 30 min: paid from 6:30). Physical recalls are always claimable.
-  function paidInfo(calls = state.calls) {
-    const info = new Map();
-    let until = -Infinity;
-    [...calls].sort((a, b) => a.time.localeCompare(b.time)).forEach((c) => {
-      if (c.type === 'recall') { info.set(c.id, { paid: true, hours: 0 }); return; }
-      const t = Math.floor(new Date(c.time).getTime() / 60000) * 60000;
-      const end = t + (Number(c.duration) || 0) * 60000;
-      const from = t >= until ? t : end > until ? until : null;
-      if (from == null) { info.set(c.id, { paid: false, until }); return; }
-      const hours = Math.max(1, (end - from) / HOUR);
-      until = from + hours * HOUR;
-      info.set(c.id, { paid: true, hours, from, carried: from !== t, until });
-    });
-    return info;
-  }
+  const paidInfo = (calls = state.calls) => window.Hospitals.paidInfo(calls);
   const paidIds = () => new Set([...paidInfo()].filter(([, v]) => v.paid).map(([k]) => k));
   // On-call allowance: one per day on call, counted in 24-hour blocks or part of one, so an overnight is 1
   // and a weekend (Fri 5pm to Mon 8am, 63 h) is 3. Can be overridden per on-call.
@@ -326,7 +307,7 @@
     const line = (label, detail, amount) => (amount ? `<div class="payline"><span><b>${label}</b><small>${detail}</small></span><span>${money(amount)}</span></div>` : '');
     const h = (n) => `${Math.round(n * 100) / 100} h`;
     return `<p class="muted" style="margin:0 4px 14px">Look for these amounts on your payslip, then mark each claim as paid.</p>
-      ${waiting ? `<button class="btn soft" data-act="send-unsent" style="margin-bottom:16px">Create recall claim form · ${waiting} on-call${waiting === 1 ? '' : 's'} not sent</button>` : ''}
+      ${waiting ? `<button class="btn soft" data-act="send-unsent" style="margin-bottom:16px">Create ${isGrampians() ? '' : 'recall '}claim form · ${waiting} on-call${waiting === 1 ? '' : 's'} not sent</button>` : ''}
       ${claims.length ? claims.map((c) => {
         const t = { remotePay: 0, remoteHours: 0, physPay: 0, physHours: 0, carPay: 0, km: 0, allowance: 0, periods: 0, phDays: 0, total: 0 };
         c.shifts.forEach((s) => { const p = payFor(shiftCalls(s.id), s); Object.keys(t).forEach((k) => { t[k] += p[k]; }); });
@@ -361,7 +342,7 @@
           <button class="btn primary huge" data-act="start-shift">Start on-call</button>
         </section>
         ${sentClaims().some(unpaidTooLong) ? payslipButton() : ''}
-        ${EMBED && unsentShifts().length ? `<button class="btn soft" data-act="send-unsent">Create recall claim form · ${unsentShifts().length} on-call${unsentShifts().length === 1 ? '' : 's'} not sent</button>` : ''}
+        ${EMBED && unsentShifts().length ? `<button class="btn soft" data-act="send-unsent">Create ${isGrampians() ? '' : 'recall '}claim form · ${unsentShifts().length} on-call${unsentShifts().length === 1 ? '' : 's'} not sent</button>` : ''}
         ${last ? `<h2 class="section-title">Last on-call</h2>
         <div class="list"><button class="row" data-act="open-shift" data-id="${esc(last.id)}">
           <span class="body"><span class="line1">${esc(shiftRange(last))}</span>
@@ -391,7 +372,9 @@
   // Running totals of on-call pay: by pay fortnight (an on-call counts in the fortnight it started)
   // and for the clinical year from 1 February.
   function fortnightStart(d) {
-    const anchor = new Date(2026, 10, 16), x = new Date(d); x.setHours(12, 0, 0, 0);
+    const known = isGrampians() && otSettings().periodEnd;
+    const anchor = known ? new Date(known + 'T00:00') : new Date(2026, 10, 16), x = new Date(d); x.setHours(12, 0, 0, 0);
+    if (known) anchor.setDate(anchor.getDate() + 1);
     const k = Math.floor(Math.round((x - anchor) / 864e5) / 14);
     const st = new Date(anchor); st.setDate(st.getDate() + k * 14); st.setHours(0, 0, 0, 0);
     return st;
@@ -414,8 +397,8 @@
     const row = (label, detail, e) => `<div class="payline"><span><b>${label}</b><small>${detail}${e.count ? ` · ${e.count} on-call${e.count === 1 ? '' : 's'}` : ''}</small></span><span>${money(e.total)}</span></div>`;
     return `<h2 class="section-title">On-call earnings</h2>
       <section class="card">
-        ${row('This pay period', `${day(start)} – ${day(lastDay(end))}`, earnedBetween(start, far))}
-        ${row('Last pay period', `${day(prev)} – ${day(lastDay(start))}`, earnedBetween(prev, start))}
+        ${isGrampians() && !otSettings().periodEnd ? '' : `${row('This pay period', `${day(start)} – ${day(lastDay(end))}`, earnedBetween(start, far))}
+        ${row('Last pay period', `${day(prev)} – ${day(lastDay(start))}`, earnedBetween(prev, start))}`}
         ${row(`${cy} clinical year`, 'Since 1 Feb', earnedBetween(cyStart, far))}
         <p class="muted small" style="margin-top:8px">Estimates before tax, including allowances.</p>
       </section>`;
@@ -450,7 +433,7 @@
             <span class="line2">${n} call${n === 1 ? '' : 's'}${s.end ? ' · ' + fmtDur(new Date(s.end) - new Date(s.start)) : ''}${s.paidAt ? ' · ✓ paid' : s.sentAt ? ' · ✓ sent' : ''}</span>
           </span><span class="chev" aria-hidden="true">›</span></button>`;
       }).join('')}</div>
-      <button class="btn soft" data-act="range-pdf">Recall form for a date range</button>
+      <button class="btn soft" data-act="range-pdf">${isGrampians() ? 'Claim' : 'Recall'} form for a date range</button>
       ${earningsCard()}`;
   }
 
@@ -465,8 +448,8 @@
         <p class="muted">${calls.length} call${calls.length === 1 ? '' : 's'}${recalls ? ` · ${recalls} recall${recalls === 1 ? '' : 's'}` : ''}${
           isLive(s) ? ' · still active' : ' · ' + fmtDur(new Date(s.end) - new Date(s.start))}</p>
         <div style="margin-top:16px">
-          ${s.sentAt ? `<p class="sent-tag">✓ Recall form sent ${esc(fmtDate(s.sentAt))}${EMBED ? ` · <button class="link small" data-act="unsend-shift" data-id="${esc(id)}">Undo</button>` : ''}</p>` : ''}
-          <button class="btn primary" data-act="shift-pdf" data-id="${esc(id)}">${EMBED ? 'Create recall claim form' : 'Create recall form (PDF)'}</button>
+          ${s.sentAt ? `<p class="sent-tag">✓ ${isGrampians() ? 'Claim' : 'Recall'} form sent ${esc(fmtDate(s.sentAt))}${EMBED ? ` · <button class="link small" data-act="unsend-shift" data-id="${esc(id)}">Undo</button>` : ''}</p>` : ''}
+          <button class="btn primary" data-act="shift-pdf" data-id="${esc(id)}">${isGrampians() ? 'Create claim form' : EMBED ? 'Create recall claim form' : 'Create recall form (PDF)'}</button>
           <div class="btn-row" style="margin-top:10px">
             <button class="btn soft" data-act="new-call" data-shift="${esc(id)}">+ Add call</button>
             <button class="btn outline" data-act="edit-shift" data-id="${esc(id)}">Edit times</button>
@@ -830,15 +813,15 @@
         <div class="two">
           <label class="mini"><small>Left home</small><input type="time" name="leftHome" value="${esc(c.leftHome || '')}" aria-label="Time you left home"></label>
           <label class="mini"><small>Got back home</small><input type="time" name="backHome" value="${esc(c.backHome || '')}" aria-label="Time you got back home"></label>
-          <label class="mini"><small>Km to work</small><input name="kmTo" value="${esc(kmTo)}" inputmode="decimal" placeholder="km" aria-label="Distance to work in km"></label>
-          <label class="mini"><small>Km back home</small><input name="kmFrom" value="${esc(kmFrom)}" inputmode="decimal" placeholder="km" aria-label="Distance back home in km"></label>
+          ${isGrampians() ? '' : `<label class="mini"><small>Km to work</small><input name="kmTo" value="${esc(kmTo)}" inputmode="decimal" placeholder="km" aria-label="Distance to work in km"></label>
+          <label class="mini"><small>Km back home</small><input name="kmFrom" value="${esc(kmFrom)}" inputmode="decimal" placeholder="km" aria-label="Distance back home in km"></label>`}
         </div>
         <p class="muted small" id="travel-note" style="margin:6px 4px 0"></p>
       </div>
       <details class="more" ${c.reason || c.notes ? 'open' : ''}>
         <summary>${isNew ? 'Reason &amp; notes' : 'Reason, notes &amp; delete'}</summary>
-        <label class="cf-field"><span>Reason (added under the URN on the form)</span>
-          <input name="reason" value="${esc(c.reason)}" autocomplete="off" placeholder="e.g. which external hospital"></label>
+        <label class="cf-field"><span>${isGrampians() ? 'Description on the form (optional)' : 'Reason (added under the URN on the form)'}</span>
+          <input name="reason" value="${esc(c.reason)}" autocomplete="off" placeholder="${isGrampians() ? (c.type === 'recall' ? 'Return to hospital' : 'Phone advice') : 'e.g. which external hospital'}"></label>
         <label class="cf-field"><span>Private notes (never on the form)</span>
           <input name="notes" value="${esc(c.notes)}" autocomplete="off"></label>
         ${isNew ? '' : `<button type="button" class="btn danger" data-act="delete-call" data-id="${esc(c.id)}">Delete this call</button>`}
@@ -885,6 +868,9 @@
   let cw = null;
   const CW_FROM = ['Ward', 'ED', 'ICU', 'Switch', 'External hospital'];
   const CW_STEPS = { phone: ['type', 'time', 'dur', 'from', 'urn'], recall: ['type', 'left', 'back', 'km', 'from', 'urn'] };
+  // The Grampians form has nowhere to claim travel, so the distance isn't asked.
+  const cwStepsFor = (type) => CW_STEPS[type || 'phone'].filter((s) => s !== 'km' || !isGrampians());
+  const cwAfterBack = () => cwGo(isGrampians() ? 'from' : 'km');
   const t12 = (hhmm) => {
     if (!/^\d\d:\d\d$/.test(hhmm || '')) return '';
     const [h, m] = hhmm.split(':').map(Number);
@@ -925,7 +911,7 @@
     return bits.join(' · ');
   }
   function callWizView() {
-    const steps = CW_STEPS[cw.type || 'phone'];
+    const steps = cwStepsFor(cw.type);
     const pos = cw.step === 'hospital' ? steps.indexOf('from') : steps.indexOf(cw.step);
     const head = (q) => `<div class="wiz-head">
         <button class="link" data-act="cw-back">‹ ${cw.step === 'type' ? 'Cancel' : 'Back'}</button>
@@ -1104,7 +1090,7 @@
       }
       // Compared as real times: left on another day, "Now" would otherwise look like a short trip.
       if (at - cwLeftAt() > 16 * 36e5) { typeIt('You left over 16 hours ago — enter when you got back'); return; }
-      cw.backHome = toHM(at); cw.manualHome = ''; cwGo('km');
+      cw.backHome = toHM(at); cw.manualHome = ''; cwAfterBack();
     },
     'cw-manual-home'() { cw.manualHome = cw.step; render(); },
     'cw-home-next'() {
@@ -1115,12 +1101,12 @@
       }
       if (!cw.backHome) { toast('Enter when you got back'); return; }
       if (spanMins(cw.leftHome, cw.backHome) > 16 * 60) { toast('Over 16 hours — check the times'); return; }
-      cwGo('km');
+      cwAfterBack();
     },
     'cw-km-next'() { cwGo('from'); },
     'cw-from'(el) {
       cw.from = el.dataset.from; cw.otherFrom = false;
-      if (cw.from === 'External hospital') { cwGo('hospital'); return; }
+      if (cw.from === 'External hospital' && !isGrampians()) { cwGo('hospital'); return; }
       cw.reason = ''; cwGo('urn');
     },
     'cw-other-from'() { cw.otherFrom = true; if (CW_FROM.includes(cw.from)) cw.from = ''; render(); setTimeout(() => $('[data-cw=from]')?.focus(), 50); },
@@ -1221,7 +1207,7 @@
   function rangeForm() {
     const to = new Date();
     const from = new Date(Date.now() - 13 * 864e5);
-    const html = `<p class="muted small" style="margin:0 4px 14px">Makes one recall form covering every on-call period that started between these dates — handy for a pay fortnight.</p>
+    const html = `<p class="muted small" style="margin:0 4px 14px">Makes one ${isGrampians() ? 'claim' : 'recall'} form covering every on-call period that started between these dates — handy for a pay fortnight.</p>
       <div class="two">
         <label class="field"><span>From</span><input type="date" name="from" value="${toDateInput(from)}" required></label>
         <label class="field"><span>To</span><input type="date" name="to" value="${toDateInput(to)}" required></label>
@@ -1421,6 +1407,12 @@
   }
   // Inside Overtime the recall form goes through the same steps as an overtime claim.
   function makePdf(shifts) {
+    if (isGrampians()) {
+      if (!shifts.some((s) => shiftCalls(s.id).length)) { toast('No calls to put on the form'); return; }
+      // Not sent yet: everything waiting goes on the one form, overtime included. Otherwise just what was picked.
+      const waiting = unsentShifts();
+      location.href = `../?claim=${shifts.length === 1 && waiting.includes(shifts[0]) ? 'all' : shifts.map((s) => s.id).join(',')}`; return;
+    }
     if (EMBED) { askRecallUnit(shifts); return; }
     const out = buildRecallPdf(shifts);
     if (out) shareFile(out.blob, out.name, 'application/pdf');
@@ -1428,7 +1420,6 @@
 
   // ---------- sending (inside Overtime) ----------
   const DEFAULT_TO = 'medicalrosters@alfred.org.au';
-  const otSettings = () => { try { return (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {}; } catch { return {}; } };
   const recipient = () => (isMonash() ? (state.settings.monashTo || '') : (otSettings().emailTo || '')).trim() || (isMonash() ? '' : DEFAULT_TO);
   const greeting = () => (isMonash() ? 'Hello' : 'Hello MWU');
   // Pay fortnights (one ran 16–29 Nov 2026); claims are due 9am on the Monday after.
@@ -1573,7 +1564,8 @@
       try {
         const data = JSON.parse(reader.result);
         if (!data || !Array.isArray(data.shifts) || !Array.isArray(data.calls)) throw new Error('bad');
-        if (isMonash() && (data.settings || {}).form === 'alfred') { toast('That backup is for the Alfred — change hospital first'); return; }
+        const from = (data.settings || {}).form;
+        if (isMonash() && from && from !== 'monash') { toast(`That backup is for ${window.Hospitals.short(from)} — change hospital first`); return; }
         if (!confirm(`Replace ${isMonash() ? 'your Monash Health records' : 'everything on this phone'} with the backup (${data.shifts.length} on-call periods, ${data.calls.length} calls)?`)) return;
         state = { settings: { ...(data.settings || {}), onboarded: true }, shifts: data.shifts, calls: data.calls };
         save(); render(); toast('Backup restored');
@@ -1618,7 +1610,7 @@
     },
     'new-call'(el) { if (EMBED) startCallWiz(el.dataset.shift); else callForm(el.dataset.shift, null); },
     ...cwActions,
-    'send-unsent'() { const u = unsentShifts(); if (u.length) makePdf(u); },
+    'send-unsent'() { if (isGrampians()) { location.href = '../?claim=all'; return; } const u = unsentShifts(); if (u.length) makePdf(u); },
     'pick-unit'(el) { const i = $('#sheet-form [name=unit]'); if (i) i.value = el.dataset.unit; },
     'send-view'(el) { if (pendingSend) { pendingSend.view = el.dataset.view; renderRecallSend(); } },
     'copy-to'() {
@@ -1835,7 +1827,7 @@
       ['name', 'employeeId', 'signature'].forEach((k) => { if (ot[k]) st[k] = ot[k]; });
       const yr = /^reg(\d)$/.exec(ot.level || '');
       if (yr) st.year = yr[1];
-      st.form = ot.workplace === 'monash' ? 'monash' : 'alfred';
+      st.form = ot.workplace || 'alfred';
       if (!st.position && yr) st.position = 'Registrar';
       if (ot.onboarded || st.name) st.onboarded = true;
       save();
