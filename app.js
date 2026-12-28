@@ -1139,23 +1139,18 @@
   const ROWS_PER_PAGE = 15;
   const fmtDmy = (d) => { d = new Date(d); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`; };
 
-  // One row per claim: phone calls that fall within an hour of the first call are grouped together.
   function claimRows(shifts) {
     const ids = new Set(shifts.map((s) => s.id));
-    const calls = state.calls.filter((c) => ids.has(c.shiftId) && c.type !== 'recall')
-      .sort((a, b) => a.time.localeCompare(b.time));
-    const groups = [];
-    calls.forEach((c) => {
-      const t = new Date(c.time).getTime();
-      const g = groups[groups.length - 1];
-      if (g && t - g.start < 3600000) g.calls.push(c);
-      else groups.push({ start: t, calls: [c] });
-    });
-    return groups.map((g) => {
-      const mins = g.calls.reduce((sum, c) => sum + (Number(c.duration) || 0), 0);
-      const uniq = (k) => [...new Set(g.calls.map((c) => (c[k] || '').trim()).filter(Boolean))].join(', ');
-      return [fmtDmy(g.start), fmtTime(g.start) + (mins ? `   (${mins} min)` : ''), String(g.calls.length), uniq('patient'), uniq('urn')];
-    });
+    const paid = paidIds();
+    // One row per call with its start and finish; "Number of calls in Single Hour" is left blank on purpose.
+    return state.calls
+      .filter((c) => ids.has(c.shiftId) && c.type !== 'recall' && (state.settings.include === 'all' || paid.has(c.id)))
+      .sort((a, b) => a.time.localeCompare(b.time))
+      .map((c) => {
+        const t = new Date(c.time).getTime(), mins = Number(c.duration) || 0;
+        const time = fmtTime(t) + (mins ? ` – ${fmtTime(t + mins * 60000)}  (${mins} min)` : '');
+        return [fmtDmy(t), time, '', (c.patient || '').trim(), (c.urn || '').trim()];
+      });
   }
 
   function makeMonashPdf(shifts) {
