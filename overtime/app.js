@@ -896,11 +896,12 @@
   const longDay = (s) => parseDate(s).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   // The address is left out on purpose: people copy it in the step before and paste it into "To".
   const addHospitalLink = (a) => `mailto:?subject=${encodeURIComponent(`Overtime Claims app – add ${a.hospital}`)}`
-    + `&body=${encodeURIComponent(`Hi,\n\nPlease add my hospital to the Overtime Claims app. A PDF of our claim form is attached.\n\nHospital: ${a.hospital}\nClaims are emailed to: ${a.claimsTo}\nLast paid: ${longDay(a.lastPaid)}\nPay cycle: ${a.from ? `${longDay(a.from)} to ${longDay(a.to)}` : 'not sure'}\n\nThanks`)}`;
+    + `&body=${encodeURIComponent(`Hi,\n\nPlease add my hospital to the Overtime Claims app. A PDF of our claim form is attached.\n\nHospital: ${a.hospital}\nClaims are emailed to: ${a.claimsTo || 'not sure'}\nLast paid: ${a.lastPaid ? longDay(a.lastPaid) : 'not sure'}\nPay cycle: ${a.from ? `${longDay(a.from)} to ${longDay(a.to)}` : 'not sure'}\n\nThanks`)}`;
   function addHospitalView(a) {
     const head = (q) => `<div class="wiz-head"><button class="link" data-act="ah-back">‹ Back</button>
       <div class="dots" aria-hidden="true">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= a.step ? 'on' : ''}"></i>`).join('')}</div></div><h2>${q}</h2>`;
-    const next = '<button class="btn primary huge" data-act="ah-next">Continue</button>';
+    // Only the hospital is needed; every question after it can be skipped.
+    const next = '<button class="btn primary huge" data-act="ah-next">Continue</button><button class="btn outline" data-act="ah-skip">Not sure – skip</button>';
     if (a.step === 1) {
       const row = (name, label = name) => `<button class="row" data-act="ah-pick" data-hospital="${esc(name)}">
         <span class="body"><span class="line1">${esc(label)}</span></span><span class="chev" aria-hidden="true">${name && a.hospital === name ? '✓' : '›'}</span></button>`;
@@ -920,10 +921,10 @@
     }
     if (a.step === 4) {
       return `<div class="welcome">${head('When does a pay cycle start and end?')}
-        <p class="muted">Optional. Any recent pay cycle is fine. It’s usually shown on your payslip.</p>
+        <p class="muted">Any recent pay cycle is fine. It’s usually shown on your payslip.</p>
         <label class="field"><span>First day of the pay cycle</span><input id="ah-from" type="date" value="${esc(a.from)}"></label>
         <label class="field"><span>Last day of the pay cycle</span><input id="ah-until" type="date" value="${esc(a.to)}"></label>
-        ${next}<button class="btn outline" data-act="ah-skip">Skip</button></div>`;
+        ${next}</div>`;
     }
     return `<div class="welcome">${head('Send it by email')}
       <p class="muted">Your answers are already written in the email.</p>
@@ -1667,11 +1668,11 @@
       const a = state.settings.addHospital;
       if (a.step === 2) {
         const to = $('#ah-to').value.trim();
-        if (!/^\S+@\S+\.\S+$/.test(to)) { toast('Enter the email address you send claims to'); return; }
+        if (!/^\S+@\S+\.\S+$/.test(to)) { toast(to ? 'Check the email address' : 'Enter an email address, or tap skip'); return; }
         a.claimsTo = to;
       } else if (a.step === 3) {
         const d = $('#ah-paid').value;
-        if (!d || d > isoDate(new Date())) { toast(d ? 'That date is in the future' : 'Choose the date you were last paid'); return; }
+        if (!d || d > isoDate(new Date())) { toast(d ? 'That date is in the future' : 'Choose a date, or tap skip'); return; }
         a.lastPaid = d;
       } else if (a.step === 4) {
         const from = $('#ah-from').value, to = $('#ah-until').value;
@@ -1681,7 +1682,11 @@
       }
       a.step += 1; save(); render(); scrollTop();
     },
-    'ah-skip'() { Object.assign(state.settings.addHospital, { from: '', to: '', step: 5 }); save(); render(); scrollTop(); },
+    'ah-skip'() {
+      const a = state.settings.addHospital;
+      Object.assign(a, { 2: { claimsTo: '' }, 3: { lastPaid: '' }, 4: { from: '', to: '' } }[a.step], { step: a.step + 1 });
+      save(); render(); scrollTop();
+    },
     'ah-copy'(el) { if (copyText(SUGGEST_EMAIL)) { el.textContent = 'Copied'; el.classList.add('copied'); } else toast('Press and hold the address to copy it'); },
     // Copies the address too, so it's ready to paste even if Copy was missed.
     'ah-open'(el) { copyText(SUGGEST_EMAIL); location.href = el.getAttribute('href'); },
