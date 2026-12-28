@@ -526,7 +526,7 @@
       <h2 class="section-title">Backup</h2>
       <div class="card">
         ${window.Hospitals.others().some(window.Hospitals.saved) ? `<p class="small muted" style="margin-bottom:12px">This covers ${window.Hospitals.short(window.Hospitals.current())} only. Change hospital to back up the other one.</p>` : ''}
-        <p class="small muted" style="margin-bottom:12px">The file includes patient URNs, so keep it somewhere safe. Your claims and details are stored only on this phone.</p>
+        <p class="small muted" style="margin-bottom:12px">The file includes patient URNs, so keep it somewhere safe. Your name, signature and claim details are stored only on this phone.</p>
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
@@ -702,6 +702,7 @@
   }
   function finishWelcome() {
     state.settings.onboarded = true; save();
+    if (window.Usage) window.Usage.registered();
     route = { tab: 'home', shiftId: null }; render(); window.scrollTo(0, 0);
     toast('All set');
   }

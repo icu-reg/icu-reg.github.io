@@ -907,7 +907,7 @@
       </div>
       <h2 class="section-title">Backup</h2>
       <div class="card">
-        <p class="small muted" style="margin-bottom:12px">${isRegistrar() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Your claims and details are stored only on this phone.</p>
+        <p class="small muted" style="margin-bottom:12px">${isRegistrar() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Your name, signature and claim details are stored only on this phone.</p>
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
@@ -1041,6 +1041,7 @@
   function finishWelcome() {
     // Someone setting up after 1 Feb has just chosen their level, so skip this year's welcome.
     state.settings.onboarded = true; state.settings.yearGreeted = clinicalYear(); save();
+    if (window.Usage) window.Usage.registered();
     route = { tab: 'log' }; wiz = null; render(); scrollTop();
   }
   // Someone who already uses On-Call Log in this browser gets their details filled in for them.
