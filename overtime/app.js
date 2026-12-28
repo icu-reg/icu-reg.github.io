@@ -891,8 +891,8 @@
   // The hospitals, and switching between them, are in hospital.js.
   const Hospitals = window.Hospitals, WORKPLACES = Hospitals.LIST;
   const SUGGEST_EMAIL = 'zakarydoherty@gmail.com';
-  const suggestLink = () => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent('Overtime Claims app – hospital suggestion')}`
-    + `&body=${encodeURIComponent("Hi,\n\nI'd like the Overtime Claims app to work at:\n\nHospital / health service:\n\n(If you can, attach a blank copy of that hospital's overtime claim form.)\n\nThanks")}`;
+  const suggestLink = (hospital = '') => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent(`Overtime Claims app – add ${hospital || 'my hospital'}`)}`
+    + `&body=${encodeURIComponent(`Hi,\n\nPlease add my hospital to the Overtime Claims app.\n\nHospital / health service: ${hospital}\n\nI've attached a blank copy of the recall claim form (and the overtime claim form, if there is one).\n\nPay cycle details\nPay period starts and ends on (e.g. Monday 16 Nov to Sunday 29 Nov):\nClaims are due by:\nClaims are emailed to:\n\nThanks`)}`;
   const feedbackLink = () => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent('Overtime Claims app – feedback')}`
     + `&body=${encodeURIComponent("Hi,\n\nWhat happened, or what would you change?\n\n\nPhone and iOS version (if it's a problem):\n\nThanks")}`;
 
@@ -912,7 +912,10 @@
         ${dots}
         <h3 class="welcome-q">Where do you work?</h3>
         <div class="choices">${WORKPLACES.map(([id, name]) => `<button class="choice" data-act="pick-workplace" data-workplace="${id}"><b>${esc(name)}</b>${st.workplace === id ? '<span>✓</span>' : ''}</button>`).join('')}</div>
-        <p class="more-soon"><b>More to come.</b> <a href="${suggestLink()}">Suggest your hospital</a></p>
+        <h3 class="section-title" style="margin-top:28px">Not available yet</h3>
+        <p class="note" style="margin-bottom:12px">If your hospital is below, or not on the list, please <a href="${suggestLink()}">email a copy of its recall claim form and pay cycle details</a> so it can be added.</p>
+        <div class="list">${Hospitals.PENDING.map((name) => `<a class="row" href="${suggestLink(name)}" style="text-decoration:none;color:inherit">
+          <span class="body"><span class="line1 muted">${esc(name)}</span></span><span class="muted small">Email form</span></a>`).join('')}</div>
       </div>`;
     }
     if (welcomeStep === 1) {

@@ -6,6 +6,16 @@
   // Workplaces the app has a claim form for. More hospitals can be added here as their forms arrive.
   // Monash Health has only its recall form, so Monash doctors get the on-call section alone.
   const LIST = [['alfred', 'Bayside Health - Alfred'], ['monash', 'Monash Health']];
+  // The other health services covered by the EBA (Doctors in Training agreement 2022-2026, Appendix 1). Not set up yet:
+  // each needs its recall claim form and pay cycle.
+  const PENDING = ['Albury Wodonga Health (Wodonga)', 'Austin Health', 'Bairnsdale Regional Health Service', 'Barwon Health',
+    'Bass Coast Health', 'Bendigo Health', 'Calvary Health Care Bethlehem', 'Central Gippsland Health', 'East Grampians Health Service',
+    'Eastern Health', 'Echuca Regional Health', 'Forensicare', 'Gippsland Southern Health Service', 'Goulburn Valley Health',
+    'Grampians Health', 'Latrobe Regional Hospital', 'Melbourne Health (Royal Melbourne Hospital)', 'Mercy Hospitals Victoria',
+    'Mildura Base Public Hospital', 'NCN Health', 'Northeast Health Wangaratta', 'Northern Health', 'Peninsula Health',
+    'Peter MacCallum Cancer Institute', 'Portland District Health', 'Royal Children’s Hospital', 'Royal Victorian Eye and Ear Hospital',
+    'Royal Women’s Hospital', 'South West Healthcare', 'St Vincent’s Hospital Melbourne', 'Swan Hill District Health',
+    'West Gippsland Healthcare Group', 'Western District Health Service', 'Western Health'];
   const SHORT = { alfred: 'Alfred', monash: 'Monash Health' };
   const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const settings = () => (read(OT) || {}).settings || {};
@@ -73,5 +83,5 @@
   }
   const eraseSaved = () => LIST.forEach(([id]) => { try { localStorage.removeItem(SAVED + id); } catch {} });
 
-  window.Hospitals = { LIST, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved };
+  window.Hospitals = { LIST, PENDING, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved };
 })();

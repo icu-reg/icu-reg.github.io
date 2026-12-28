@@ -293,3 +293,6 @@ body { background: var(--bg); }
 @media (prefers-reduced-motion: reduce) { .newyear-card { animation: none; } }
 .big-time.small-dt { font-size: 22px; }
 .main-choice.oncall-now span { color: #fff; opacity: .9; }
+/* Setup: hospitals not set up yet. Long names wrap instead of being cut off. */
+.welcome a.row .line1 { white-space: normal; font-weight: 500; }
+.welcome .note a { color: inherit; font-weight: 700; }
