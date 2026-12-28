@@ -913,9 +913,9 @@
         <h3 class="welcome-q">Where do you work?</h3>
         <div class="choices">${WORKPLACES.map(([id, name]) => `<button class="choice" data-act="pick-workplace" data-workplace="${id}"><b>${esc(name)}</b>${st.workplace === id ? '<span>✓</span>' : ''}</button>`).join('')}</div>
         <h3 class="section-title" style="margin-top:28px">Not available yet</h3>
-        <p class="note" style="margin-bottom:12px">If your hospital is below, or not on the list, please <a href="${suggestLink()}">email a copy of its recall claim form and pay cycle details</a> so it can be added.</p>
-        <div class="list">${Hospitals.PENDING.map((name) => `<a class="row" href="${suggestLink(name)}" style="text-decoration:none;color:inherit">
-          <span class="body"><span class="line1 muted">${esc(name)}</span></span><span class="muted small">Email form</span></a>`).join('')}</div>
+        <p class="note" style="margin-bottom:12px">If your hospital is below, or not on the list, please email a copy of its recall claim form and pay cycle details so it can be added. <button class="link" data-act="add-hospital" data-hospital="">Add my hospital</button></p>
+        <div class="list">${Hospitals.PENDING.map((name) => `<button class="row" data-act="add-hospital" data-hospital="${esc(name)}">
+          <span class="body"><span class="line1 muted">${esc(name)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join('')}</div>
       </div>`;
     }
     if (welcomeStep === 1) {
@@ -1597,6 +1597,16 @@
     },
     'welcome-back'() { welcomeStep = Math.max(0, welcomeStep - 1); render(); scrollTop(); },
     'pick-level'(el) { state.settings.level = el.dataset.level; save(); welcomeStep = 3; render(); scrollTop(); },
+    // A hospital that isn't set up yet: say what can be added before the email opens.
+    'add-hospital'(el) {
+      const name = el.dataset.hospital;
+      openSheet('Add your hospital', `${name ? `<p style="margin-bottom:12px"><b>${esc(name)}</b> isn’t available yet.</p>` : ''}
+        <p class="note" style="margin-bottom:12px"><b>Please note:</b> we can only add your hospital if claiming there means filling out a form by hand.</p>
+        <p class="muted small" style="margin-bottom:16px">If you claim through an online survey (such as Microsoft Teams), or your hospital’s own app or website, we’re unable to add it.</p>
+        <p style="margin-bottom:12px">If you do fill out a form, please email us a blank copy. The email also asks when you were last paid, your pay cycle and where you send your claims.</p>
+        <a class="btn primary huge" href="${esc(suggestLink(name))}" style="text-decoration:none">We use a form – email it</a>
+        <button type="button" class="btn outline" data-act="sheet-cancel">Cancel</button>`, null);
+    },
     'change-hospital'() { openSheet('Change hospital', Hospitals.sheet(), null); $('#sheet-save').style.visibility = 'hidden'; },
     'hospital-switch'(el) {
       if (Hospitals.switchTo(el.dataset.to)) location.replace(location.pathname); else toast('Could not switch — phone storage may be full');
