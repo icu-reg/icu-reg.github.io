@@ -1761,6 +1761,8 @@
     const tab = e.target.closest('[data-tab]');
     if (tab) {
       if (!state.settings.onboarded) return;
+      // Already on Log: tapping it again goes to the Main menu (the start screen for people without on call).
+      if (tab.dataset.tab === 'log' && route.tab === 'log') { otScreen = false; wiz = newWiz(); }
       if (tab.dataset.tab === 'log' && wiz && wiz.step === 5) wiz = null;
       route = { tab: tab.dataset.tab }; render(); scrollTop(); return;
     }

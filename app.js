@@ -1788,6 +1788,11 @@
     const tab = e.target.closest('[data-tab]');
     // Inside Overtime there is one Settings page for everything, and it lives there.
     if (tab && tab.dataset.tab === 'settings' && EMBED && !isMonash()) { location.href = '../?settings'; return; }
+    // Already on On call: tapping it again goes to the Main menu. Monash has no overtime, so no menu.
+    if (tab && tab.dataset.tab === 'home' && route.tab === 'home' && EMBED && !isMonash() && state.settings.onboarded) {
+      try { localStorage.setItem('ot-last-section', 'menu'); } catch {}
+      location.href = '../?menu'; return;
+    }
     if (tab) { if (!state.settings.onboarded) return; cw = null; route = { tab: tab.dataset.tab, shiftId: null }; render(); window.scrollTo(0, 0); return; }
     const el = e.target.closest('[data-act]');
     if (el && actions[el.dataset.act]) actions[el.dataset.act](el);
