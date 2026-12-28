@@ -990,14 +990,14 @@
         ${dots}
         <h3 class="welcome-q">Where do you work?</h3>
         <div class="choices">${WORKPLACES.map(([id, name]) => `<button class="choice" data-act="pick-workplace" data-workplace="${id}"><b>${esc(name)}</b>${st.workplace === id ? '<span>✓</span>' : ''}</button>`).join('')}</div>
-        <h3 class="section-title" style="margin-top:28px">Work somewhere else?</h3>
-        <button class="btn soft" data-act="add-hospital">Add my hospital</button>
+        <h3 class="welcome-q" style="margin-top:28px">Work somewhere else?</h3>
+        <div class="choices"><button class="choice add-mine" data-act="add-hospital"><b>Add my hospital</b></button></div>
       </div>`;
     }
     if (welcomeStep === 1) {
       return `<div class="welcome">
         <h2>Your name</h2>
-        <p class="muted">${first ? `Setting up ${Hospitals.short(st.workplace)}. ` : ''}This goes on your ${st.workplace === 'monash' ? 'recall' : 'overtime claim'} form.</p>
+        ${first ? `<p class="muted">Setting up ${Hospitals.short(st.workplace)}.</p>` : ''}
         ${dots}
         <label class="field"><span>Your full name</span>
           <input data-setting="name" value="${esc(st.name)}" autocomplete="name" autocapitalize="words"></label>
@@ -1034,10 +1034,7 @@
     }
     return `<div class="welcome done">
       <div class="tick" aria-hidden="true">✓</div>
-      <h2 class="center">Setup complete</h2>
-      <p class="muted center" style="margin-bottom:24px">${st.workplace === 'monash'
-        ? 'You can now log your on-call calls as they happen. The app will fill out the Monash Health recall form for you.'
-        : 'You can now log your overtime as it happens. The app will automatically fill out the overtime claim PDF.'}</p>
+      <h2 class="center" style="margin-bottom:24px">Setup complete</h2>
       <button class="btn primary huge" data-act="welcome-done">Get started</button>
     </div>`;
   }

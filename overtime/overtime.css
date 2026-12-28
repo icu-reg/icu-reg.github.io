@@ -102,6 +102,7 @@
 .choice b { font-weight: 700; }
 .choice > span { color: var(--muted); font-size: 15px; font-weight: 600; }
 .choice:active { background: var(--accent-soft); }
+.choice.add-mine { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--accent); }
 .choice.row-choice { min-height: 54px; }
 /* The real date/time input sits invisibly over the button, so tapping opens the phone's own picker. */
 .choice.picker { cursor: pointer; border-style: dashed; }

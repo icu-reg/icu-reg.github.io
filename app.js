@@ -458,6 +458,7 @@
         </div>
       </section>
       ${payCard(calls, s)}
+      ${isLive(s) ? '' : payslipButton()}
       <h2 class="section-title">Calls</h2>
       ${callList(calls, 'No calls logged for this period.')}
       <button class="btn danger" data-act="delete-shift" data-id="${esc(id)}">Delete this on-call period</button>`;
