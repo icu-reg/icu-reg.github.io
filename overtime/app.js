@@ -896,7 +896,7 @@
   const longDay = (s) => parseDate(s).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   // The address is left out on purpose: people copy it in the step before and paste it into "To".
   const addHospitalLink = (a) => `mailto:?subject=${encodeURIComponent(`Overtime Claims app – add ${a.hospital}`)}`
-    + `&body=${encodeURIComponent(`Hi,\n\nPlease add my hospital to the Overtime Claims app. A PDF of our claim form is attached.\n\nHospital: ${a.hospital}\nClaims are emailed to: ${a.claimsTo || 'not sure'}\nLast paid: ${a.lastPaid ? longDay(a.lastPaid) : 'not sure'}\nPay cycle: ${a.from ? `${longDay(a.from)} to ${longDay(a.to)}` : 'not sure'}\n\nThanks`)}`;
+    + `&body=${encodeURIComponent(`Hi,\n\nPlease add my hospital to the Overtime Claims app. I've attached a blank PDF of our on-call (recall) form and our overtime form, or just the one if that's all we have.\n\nHospital: ${a.hospital}\nClaims are emailed to: ${a.claimsTo || 'not sure'}\nLast paid: ${a.lastPaid ? longDay(a.lastPaid) : 'not sure'}\nPay cycle: ${a.from ? `${longDay(a.from)} to ${longDay(a.to)}` : 'not sure'}\n\nThanks`)}`;
   function addHospitalView(a) {
     const head = (q) => `<div class="wiz-head"><button class="link" data-act="ah-back">‹ Back</button>
       <div class="dots" aria-hidden="true">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= a.step ? 'on' : ''}"></i>`).join('')}</div></div><h2>${q}</h2>`;
@@ -933,10 +933,11 @@
           <span class="addr">${esc(SUGGEST_EMAIL)}</span></li>
         <li><span class="n">2</span><div><b>Open your email</b></div><a class="btn soft" data-act="ah-open" href="${esc(addHospitalLink(a))}" style="text-decoration:none">Open</a></li>
         <li><span class="n">3</span><div><b>Paste the address into “To”</b></div></li>
-        <li><span class="n">4</span><div><b>Attach a PDF of your claim form</b></div></li>
+        <li><span class="n">4</span><div><b>Attach your blank forms as PDFs</b>
+          <small style="white-space:normal">Your <b>on-call (recall) form</b> and your <b>overtime form</b>. They’re often separate. If you only have one, that’s fine.</small></div></li>
         <li><span class="n">5</span><div><b>Send</b></div></li>
       </ol>
-      <p class="note" style="margin-bottom:16px">⚠️ <b>Don’t forget the PDF.</b> You must attach your hospital’s claim form, or it can’t be added.</p>
+      <p class="note" style="margin-bottom:16px">⚠️ <b>Don’t forget to attach your forms.</b> Your hospital can’t be added without at least one.</p>
       <button class="btn outline" data-act="ah-done">Done</button></div>`;
   }
   const feedbackLink = () => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent('Overtime Claims app – feedback')}`
