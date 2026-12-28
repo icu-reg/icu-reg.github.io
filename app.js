@@ -227,7 +227,7 @@
     if (route.tab === 'home') { $('#title').textContent = EMBED ? 'On call' : 'On-Call Log'; view.innerHTML = homeView(); startTicker(); }
     else if (inShift) { $('#title').textContent = 'On-call period'; view.innerHTML = shiftView(route.shiftId); }
     else if (route.tab === 'history') { $('#title').textContent = 'History'; view.innerHTML = historyView(); }
-    else { $('#title').textContent = isMonash() ? 'My details' : EMBED ? 'On-call settings' : 'My details'; view.innerHTML = settingsView(); }
+    else { $('#title').textContent = EMBED ? 'Settings' : 'My details'; view.innerHTML = settingsView(); }
   }
 
   let paidCache = new Set();
@@ -430,7 +430,7 @@
     if (!p.rate) {
       return `<section class="card"><p class="muted small">Estimated pay</p>
         <p style="font-weight:600;margin:4px 0">${counts}</p>
-        <p class="muted small">Choose your registrar year in My details to see the dollar amount.</p></section>`;
+        <p class="muted small">Choose your registrar year in ${EMBED ? 'Settings' : 'My details'} to see the dollar amount.</p></section>`;
     }
     const st = state.settings;
     const who = parseFloat(st.customRate) > 0 ? 'Your rate' : `Registrar Year ${st.year}${st.year === '6' ? '+' : ''}`;
@@ -463,6 +463,7 @@
       ${sel('year', 'Registrar year level', [['', 'Choose…'], ...[1, 2, 3, 4, 5, 6].map((y) => [String(y), `Registrar Year ${y}${y === 6 ? ' and above' : ''} — ${money(yearRate(y))}/h`])])}
       ${sel('multiplier', 'Overtime rate for remote recall', [['1.5', 'Time and a half (1.5×)'], ['2', 'Double time (2×)']])}
       ${f('customRate', 'Your own hourly rate (optional, overrides year level)', 'inputmode="decimal" placeholder="e.g. 63.33"')}
+      ${sel('engine', 'Car engine size (for the km allowance)', ENGINES)}
       <p class="muted small" style="margin:-6px 4px 0">Weekly rate × 1.06 (MOU) ÷ ${WEEK_HOURS}. Each paid remote call is a minimum of 1 hour at the overtime rate.</p>
       <h2 class="section-title">Signature</h2>
       <div class="card center">
@@ -472,23 +473,6 @@
       </div>
       <h2 class="section-title">Backup of on-call data</h2>
       <div class="card">
-        <button class="btn soft" data-act="backup">Save a backup file</button>
-        <button class="btn outline" data-act="restore">Restore from a backup file</button>
-        <input type="file" id="restore-file" accept="application/json,.json" hidden>
-      </div>
-      <p class="muted small center" style="margin-top:18px">Contains patient identifiers — keep this phone passcode-locked.</p>`;
-    }
-    if (EMBED) {
-      return `<p class="muted small" style="margin:0 4px 14px">Your name, employee number, level and signature come from <b>My details</b> on the Main menu.</p>
-      ${sel('include', 'Remote calls to put on the form', [['paid', 'Paid calls only (one per hour)'], ['all', 'All calls']])}
-      ${sel('cylinders', 'Car (for travel claims)', [['', 'Not set'], ['4', '4 cylinder'], ['6', '6 cylinder']])}
-      ${sel('engine', 'Car engine size (for the km allowance)', ENGINES)}
-      ${sel('multiplier', 'Overtime rate for remote recall', [['1.5', 'Time and a half (1.5×)'], ['2', 'Double time (2×)']])}
-      ${f('customRate', 'Your own hourly rate (optional)', 'inputmode="decimal" placeholder="e.g. 63.33"')}
-      <p class="muted small" style="margin:-6px 4px 14px">${st.year ? `Registrar Year ${esc(st.year)}${st.year === '6' ? '+' : ''} · ${money(hourlyRate())}/h` : 'Set your level in My details on the Main menu.'}</p>
-      <h2 class="section-title">Backup of on-call data</h2>
-      <div class="card">
-        <p class="small muted" style="margin-bottom:12px">Moving from the separate On-Call Log app? Save a backup there, then restore it here.</p>
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
@@ -1678,6 +1662,8 @@
 
   document.addEventListener('click', (e) => {
     const tab = e.target.closest('[data-tab]');
+    // Inside Overtime there is one Settings page for everything, and it lives there.
+    if (tab && tab.dataset.tab === 'settings' && EMBED && !isMonash()) { location.href = '../?settings'; return; }
     if (tab) { if (!state.settings.onboarded) return; cw = null; route = { tab: tab.dataset.tab, shiftId: null }; render(); window.scrollTo(0, 0); return; }
     const el = e.target.closest('[data-act]');
     if (el && actions[el.dataset.act]) actions[el.dataset.act](el);
@@ -1710,6 +1696,8 @@
   if (!EMBED && 'serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
+  // Coming back with a swipe can restore this page as it was; reload so changed settings aren't overwritten.
+  if (EMBED) window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
   // Inside Overtime: name, employee number, signature and registrar year come from its setup.
   if (EMBED) {
     try {

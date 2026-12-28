@@ -44,7 +44,7 @@
 
   // ---------- state ----------
   let state = load();
-  let route = { tab: 'log' };
+  let route = window.OT_OPEN_SETTINGS ? { tab: 'me', from: 'oncall' } : { tab: 'log' };
   let wiz = null; // the step-by-step log in progress
   let otScreen = false; // registrars: showing the Overtime screen rather than the Main menu
 
@@ -270,7 +270,10 @@
       if (wiz && wiz.step === 0 && isRegistrar() && otScreen) { $('#back').hidden = false; $('#back').textContent = '‹ Main menu'; }
     }
     else if (route.tab === 'claims') { $('#title').textContent = 'Claims'; view.innerHTML = claimsView(); }
-    else { $('#title').textContent = 'My details'; view.innerHTML = meView(); }
+    else {
+      $('#title').textContent = 'Settings'; view.innerHTML = meView();
+      if (route.from === 'oncall') { $('#back').hidden = false; $('#back').textContent = '‹ On call'; }
+    }
     document.body.classList.toggle('has-foot', !!view.querySelector('.wiz-foot'));
     measureTabbar();
   }
@@ -546,7 +549,7 @@
         : `${isTeaching(x) ? 'Overtime now · ' : ''}${p.label}`;
       return `<div class="result ${isHeld(x) ? 'held' : ''}" style="margin:12px 0 0">
           <div><div class="hrs">${fmtMins(m)}</div><div class="split">${label}</div></div>
-          <div class="amt">${hourlyRate() ? money(p.amount) : '—'}<small>${!hourlyRate() ? 'set your level in My details' : isHeld(x) ? `from ${esc(fmtDay(holdUntil(x)))}` : 'expected pay, before tax'}</small></div>
+          <div class="amt">${hourlyRate() ? money(p.amount) : '—'}<small>${!hourlyRate() ? 'set your level in Settings' : isHeld(x) ? `from ${esc(fmtDay(holdUntil(x)))}` : 'expected pay, before tax'}</small></div>
         </div>`;
     };
     return `<div class="done">
@@ -816,6 +819,28 @@
     }
   }
 
+  // The on-call section's settings, kept under its own key, are edited here with everything else.
+  const ONCALL_KEY = 'oncall-log-v1';
+  function onCallData() {
+    try { return { settings: {}, shifts: [], calls: [], ...JSON.parse(localStorage.getItem(ONCALL_KEY)) }; }
+    catch { return { settings: {}, shifts: [], calls: [] }; }
+  }
+  function saveOnCallData(d) {
+    try { localStorage.setItem(ONCALL_KEY, JSON.stringify(d)); } catch { toast('Could not save — phone storage is full'); }
+  }
+  function onCallSettings() {
+    const st = onCallData().settings || {};
+    const sel = (key, label, opts) => `<label class="field"><span>${label}</span>
+      <select data-oncall="${key}">${opts.map(([v, t]) => `<option value="${v}" ${String(st[key] ?? opts[0][0]) === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+    return `<h2 class="section-title">On call</h2>
+      ${sel('include', 'Remote calls to put on the form', [['paid', 'Paid calls only (one per hour)'], ['all', 'All calls']])}
+      ${sel('multiplier', 'Overtime rate for remote recall', [['1.5', 'Time and a half (1.5×)'], ['2', 'Double time (2×)']])}
+      <label class="field"><span>Your own hourly rate for on call (optional, overrides level)</span>
+        <input data-oncall="customRate" value="${esc(st.customRate)}" autocomplete="off" inputmode="decimal" placeholder="e.g. 63.33"></label>
+      ${sel('cylinders', 'Car (for travel claims)', [['', 'Not set'], ['4', '4 cylinder'], ['6', '6 cylinder']])}
+      ${sel('engine', 'Car engine size (for the km allowance)', [['small', 'Engine under 3800cc — $0.95/km'], ['large', 'Engine 3800cc and over — $1.16/km']])}`;
+  }
+
   function meView() {
     const st = state.settings;
     const f = (key, label, extra = '') => `<label class="field"><span>${label}</span>
@@ -828,6 +853,7 @@
         <select data-setting="level"><option value="">Choose…</option>${LEVELS.map(([id, name, , , code]) => `<option value="${id}" ${st.level === id ? 'selected' : ''}>${esc(name)} (${code})</option>`).join('')}</select></label>
       ${f('customRate', 'Your own hourly rate (optional, overrides level)', 'inputmode="decimal" placeholder="e.g. 63.33"')}
       <p class="muted small" style="margin:-6px 4px 0">Rates from the AMA Victoria Doctors in Training Agreement 2022–2026 (as at ${RATES_FROM}) plus the 6% MOU increase. Each day: first 2 hours at 150%, then 200%.</p>
+      ${isRegistrar() ? onCallSettings() : ''}
       <h2 class="section-title">Email</h2>
       ${f('emailTo', 'Send claims to', `type="email" inputmode="email" autocapitalize="off" placeholder="${DEFAULT_TO}"`)}
       <h2 class="section-title">Signature</h2>
@@ -850,7 +876,7 @@
       </div>
       <h2 class="section-title">Backup</h2>
       <div class="card">
-        <p class="small muted" style="margin-bottom:12px">Everything is stored only on this phone. The app only counts anonymous app opens, so we know how many people use it.</p>
+        <p class="small muted" style="margin-bottom:12px">${isRegistrar() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. ' : ''}Everything is stored only on this phone. The app only counts anonymous app opens, so we know how many people use it.</p>
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
@@ -893,7 +919,7 @@
           <input data-setting="name" value="${esc(st.name)}" autocomplete="name" autocapitalize="words"></label>
         <label class="field"><span>Employee number (optional)</span>
           <input data-setting="employeeId" value="${esc(st.employeeId)}" inputmode="numeric" autocomplete="off" placeholder="Skip if you don’t have it handy"></label>
-        <p class="muted small" style="margin:-6px 4px 16px">You’ll find it on your payslip. You can add it later in My details.</p>
+        <p class="muted small" style="margin:-6px 4px 16px">You’ll find it on your payslip. You can add it later in Settings.</p>
         <button class="btn primary huge" data-act="welcome-next">Continue</button>
         ${back}
       </div>`;
@@ -1284,9 +1310,15 @@
     reader.onload = () => {
       try {
         const data = JSON.parse(reader.result);
-        if (!data || !Array.isArray(data.entries)) throw new Error('bad');
-        if (!confirm(`Replace everything on this phone with the backup (${data.entries.length} overtime days)?`)) return;
-        state = { settings: { ...(data.settings || {}), onboarded: true }, entries: data.entries };
+        // A backup holds overtime plus on-call; older ones hold just one, and leave the other alone.
+        const hasOt = !!data && Array.isArray(data.entries);
+        const oc = data && (hasOt ? data.oncall : data);
+        const hasOc = !!oc && Array.isArray(oc.shifts) && Array.isArray(oc.calls);
+        if (!hasOt && !hasOc) throw new Error('bad');
+        const what = [hasOt ? `${data.entries.length} overtime days` : '', hasOc ? `${oc.shifts.length} on-call periods, ${oc.calls.length} calls` : ''].filter(Boolean).join(', ');
+        if (!confirm(`Replace ${hasOt && hasOc ? 'everything' : hasOt ? 'the overtime' : 'the on-call records'} on this phone with the backup (${what})?`)) return;
+        if (hasOt) state = { settings: { ...(data.settings || {}), onboarded: true }, entries: data.entries };
+        if (hasOc) saveOnCallData({ settings: { ...(oc.settings || {}), onboarded: true }, shifts: oc.shifts, calls: oc.calls });
         save(); wiz = null; render(); toast('Backup restored');
       } catch { toast('That file is not an Overtime backup'); }
     };
@@ -1307,7 +1339,9 @@
     'wiz-begin'() { startLog(); },
     'open-ot'() { otScreen = true; wiz = newWiz(); render(); scrollTop(); },
     // Header "‹ Main menu" on the Overtime screen.
-    back() { otScreen = false; wiz = newWiz(); render(); scrollTop(); },
+    back() {
+      if (route.from === 'oncall') { location.href = 'oncall/'; return; }
+      otScreen = false; wiz = newWiz(); render(); scrollTop(); },
     // The app reopens on the on-call screen until they come back to this menu.
     'open-oncall'() { try { localStorage.setItem('ot-last-section', 'oncall'); } catch {} location.href = 'oncall/'; },
     'wiz-kind'(el) {
@@ -1562,15 +1596,17 @@
     'welcome-skip-sign'() { sigPad = null; welcomeStep = 4; render(); scrollTop(); },
     'welcome-done'() { finishWelcome(); },
     backup() {
-      const blob = new Blob([JSON.stringify({ app: 'overtime-claims', exported: new Date().toISOString(), ...state }, null, 2)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify({ app: 'overtime-claims', exported: new Date().toISOString(), ...state, ...(localStorage.getItem(ONCALL_KEY) ? { oncall: onCallData() } : {}) }, null, 2)], { type: 'application/json' });
       const file = new File([blob], `Overtime-backup_${isoDate(new Date())}.json`, { type: 'application/json' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file] }).catch(() => {});
       else download(file, file.name);
     },
     restore() { $('#restore-file').click(); },
     wipe() {
-      if (!confirm('Erase ALL overtime entries and details from this phone?')) return;
+      if (!confirm('Erase ALL overtime, on-call periods, calls and details from this phone?')) return;
       if (!confirm('Are you sure? This cannot be undone.')) return;
+      try { localStorage.removeItem(ONCALL_KEY); localStorage.removeItem('ot-last-section'); } catch {}
+      route = { tab: 'log' };
       state = { settings: {}, entries: [] }; save(); welcomeStep = 0; wiz = null; render(); toast('All data erased');
     },
   };
@@ -1588,6 +1624,8 @@
   document.addEventListener('input', (e) => {
     const key = e.target.dataset && e.target.dataset.setting;
     if (key) { state.settings[key] = e.target.value; save(); return; }
+    const ok = e.target.dataset && e.target.dataset.oncall;
+    if (ok) { const d = onCallData(); d.settings = { ...d.settings, [ok]: e.target.value }; saveOnCallData(d); return; }
     const wk = e.target.dataset && e.target.dataset.wiz;
     if (wk && wiz) { wiz[wk] = e.target.value; return; }
     if (e.target.dataset && e.target.dataset.seg !== undefined && wiz && wiz.segments) {

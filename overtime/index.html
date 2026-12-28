@@ -20,7 +20,7 @@
   // Reopen on the on-call screen while on call, or if that's where they were last, unless this year's 1 Feb welcome is due.
   try {
     var onNow = ((JSON.parse(localStorage.getItem('oncall-log-v1')) || {}).shifts || []).some(function (s) { return !s.end || (new Date(s.end) > new Date() && new Date(s.start) <= new Date()); });
-    if ((onNow || localStorage.getItem('ot-last-section') === 'oncall') && !/[?&]menu\b/.test(location.search)) {
+    if ((onNow || localStorage.getItem('ot-last-section') === 'oncall') && !/[?&](menu|settings)\b/.test(location.search)) {
       var st = (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {}, d = new Date();
       var cy = d.getMonth() >= 1 ? d.getFullYear() : d.getFullYear() - 1;
       if (/^reg/.test(st.level || '') && !(cy >= 2027 && (st.yearGreeted || 0) < cy)) location.replace('oncall/');
@@ -28,7 +28,9 @@
     // Monash Health doctors only use the on-call section.
     var ws = ((JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {});
     if (ws.workplace === 'monash' && ws.onboarded) location.replace('oncall/');
-    if (/[?&]menu\b/.test(location.search)) history.replaceState(null, '', location.pathname);
+    // The on-call section's Settings tab opens the one Settings page here.
+    window.OT_OPEN_SETTINGS = /[?&]settings\b/.test(location.search);
+    if (/[?&](menu|settings)\b/.test(location.search)) history.replaceState(null, '', location.pathname);
   } catch (e) {}
 </script>
 <link rel="manifest" href="manifest.webmanifest">
@@ -56,7 +58,7 @@
   </button>
   <button data-tab="me">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.2-8 5v1a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1c0-2.8-3.6-5-8-5z"/></svg>
-    <span>My details</span>
+    <span>Settings</span>
   </button>
 </nav>
 
