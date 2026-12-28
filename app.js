@@ -222,12 +222,12 @@
     });
 
     // In the Overtime app, Back on the main on-call screens returns to its Main menu.
-    if (EMBED && !inShift && !isMonash()) { $('#back').hidden = false; $('#back').textContent = '‹ Main menu'; }
+    if (EMBED && !inShift && !isMonash()) { $('#back').hidden = false; $('#back').textContent = route.from === 'claims' ? '‹ Claims' : '‹ Main menu'; }
     else $('#back').textContent = '‹ Back';
     if (route.tab === 'home') { $('#title').textContent = EMBED ? 'On call' : 'On-Call Log'; view.innerHTML = homeView(); startTicker(); }
     else if (inShift) { $('#title').textContent = 'On-call period'; view.innerHTML = shiftView(route.shiftId); }
     else if (route.tab === 'history') { $('#title').textContent = EMBED ? 'Previous claims' : 'History'; view.innerHTML = historyView(); }
-    else if (route.tab === 'payslip') { $('#title').textContent = 'Check my payslip'; $('#back').hidden = false; $('#back').textContent = '‹ On call'; view.innerHTML = payslipView(); }
+    else if (route.tab === 'payslip') { $('#title').textContent = 'Check my payslip'; $('#back').hidden = false; $('#back').textContent = '‹ Back'; view.innerHTML = payslipView(); }
     else { $('#title').textContent = EMBED ? 'Settings' : 'My details'; view.innerHTML = settingsView(); }
   }
 
@@ -300,11 +300,10 @@
       shifts: shifts.sort((a, b) => a.start.localeCompare(b.start)) })).sort((a, b) => b.sentAt.localeCompare(a.sentAt));
   }
   const unpaidTooLong = (c) => !c.paidAt && Date.now() - new Date(c.sentAt) > PAY_CHECK_DAYS * 864e5;
-  function claimButtons() {
+  function payslipButton() {
     if (!EMBED) return '';
     const n = sentClaims().filter(unpaidTooLong).length;
-    return `<button class="btn soft" data-act="go-history">View previous claims</button>
-      <button class="btn soft" data-act="go-payslip">Check my payslip${n ? ` · ${n} not paid yet?` : ''}</button>`;
+    return `<button class="btn soft" data-act="go-payslip">Check my payslip${n ? ` · ${n} not paid yet?` : ''}</button>`;
   }
   function payslipView() {
     const claims = sentClaims(), waiting = unsentShifts().length, rate = hourlyRate();
@@ -345,14 +344,14 @@
           <p class="sub">Start an on-call period to begin logging calls.</p>
           <button class="btn primary huge" data-act="start-shift">Start on-call</button>
         </section>
-        ${claimButtons()}
+        ${sentClaims().some(unpaidTooLong) ? payslipButton() : ''}
         ${EMBED && unsentShifts().length ? `<button class="btn soft" data-act="send-unsent">Create recall claim form · ${unsentShifts().length} on-call${unsentShifts().length === 1 ? '' : 's'} not sent</button>` : ''}
         ${last ? `<h2 class="section-title">Last on-call</h2>
         <div class="list"><button class="row" data-act="open-shift" data-id="${esc(last.id)}">
           <span class="body"><span class="line1">${esc(shiftRange(last))}</span>
           <span class="line2">${shiftCalls(last.id).length} call(s) · tap to review or make the PDF</span></span>
           <span class="chev" aria-hidden="true">›</span></button></div>` : ''}
-        ${earningsCard()}${EMBED ? window.Hospitals.tag() : ''}`;
+        ${EMBED ? window.Hospitals.tag() : ''}`;
     }
 
     const calls = shiftCalls(s.id);
@@ -368,10 +367,9 @@
         <button class="btn primary huge" data-act="new-call" data-shift="${esc(s.id)}">+ Log a call</button>
         <button class="btn outline" data-act="end-shift">End on-call</button>
       </section>
-      ${claimButtons()}
       <h2 class="section-title">Calls this period</h2>
       ${callList([...calls].reverse(), 'No calls yet.')}
-      ${earningsCard()}${EMBED ? window.Hospitals.tag() : ''}`;
+      ${EMBED ? window.Hospitals.tag() : ''}`;
   }
 
   // Running totals of on-call pay: by pay fortnight (an on-call counts in the fortnight it started)
@@ -426,9 +424,8 @@
     if (!shifts.length) {
       return `<div class="list"><div class="empty">Nothing here yet. On-call periods appear here once you start one.</div></div>`;
     }
-    return `${earningsCard()}
-      <button class="btn soft" data-act="range-pdf">Recall form for a date range</button>
-      <h2 class="section-title">On-call periods</h2>
+    return `${payslipButton()}
+      <h2 class="section-title">On-call periods <span class="muted">· tap to view</span></h2>
       <div class="list">${shifts.map((s) => {
         const n = shiftCalls(s.id).length;
         return `<button class="row" data-act="open-shift" data-id="${esc(s.id)}">
@@ -436,7 +433,9 @@
             <span class="line1">${esc(shiftRange(s))}${isLive(s) ? '<span class="badge">Active</span>' : ''}</span>
             <span class="line2">${n} call${n === 1 ? '' : 's'}${s.end ? ' · ' + fmtDur(new Date(s.end) - new Date(s.start)) : ''}${s.paidAt ? ' · ✓ paid' : s.sentAt ? ' · ✓ sent' : ''}</span>
           </span><span class="chev" aria-hidden="true">›</span></button>`;
-      }).join('')}</div>`;
+      }).join('')}</div>
+      <button class="btn soft" data-act="range-pdf">Recall form for a date range</button>
+      ${earningsCard()}`;
   }
 
   function shiftView(id) {
@@ -1675,7 +1674,7 @@
       if (!confirm('Remove your saved signature?')) return;
       delete state.settings.signature; save(); render();
     },
-    'go-payslip'() { route = { tab: 'payslip' }; render(); window.scrollTo(0, 0); },
+    'go-payslip'() { route = { tab: 'payslip', prev: route }; render(); window.scrollTo(0, 0); },
     'toggle-claim-paid'(el) {
       const c = sentClaims().find((x) => x.sentAt === el.dataset.sent); if (!c) return;
       const paidAt = c.paidAt ? null : new Date().toISOString();
@@ -1691,8 +1690,7 @@
         location.href = '../';
       } catch { toast('Could not save — phone storage is full'); }
     },
-    'go-history'() { route = { tab: 'history' }; render(); window.scrollTo(0, 0); },
-    'open-shift'(el) { route = { tab: 'history', shiftId: el.dataset.id }; render(); window.scrollTo(0, 0); },
+    'open-shift'(el) { route = { tab: 'history', shiftId: el.dataset.id, from: route.from }; render(); window.scrollTo(0, 0); },
     'edit-shift'(el) { const s = state.shifts.find((x) => x.id === el.dataset.id); if (s) shiftForm(s); },
     'delete-shift'(el) {
       const n = shiftCalls(el.dataset.id).length;
@@ -1704,8 +1702,9 @@
     'shift-pdf'(el) { const s = state.shifts.find((x) => x.id === el.dataset.id); if (s) makePdf([s]); },
     'range-pdf'() { rangeForm(); },
     back() {
-      if (route.tab === 'payslip') { route = { tab: 'home' }; render(); return; }
+      if (route.tab === 'payslip') { route = route.prev || { tab: 'history' }; render(); window.scrollTo(0, 0); return; }
       // Back to the Main menu: from now on the app opens there again.
+      if (EMBED && !route.shiftId && route.from === 'claims') { location.href = '../?claims'; return; }
       if (EMBED && !route.shiftId) { try { localStorage.setItem('ot-last-section', 'menu'); } catch {} location.href = '../?menu'; return; }
       route.shiftId = null; render();
     },
@@ -1793,6 +1792,8 @@
     } catch {}
     // Back from asking for a hospital to be added.
     if (isMonash() && /[?&]settings\b/.test(location.search)) { route = { tab: 'settings', shiftId: null }; history.replaceState(null, '', location.pathname); }
+    // "On-call claims" on the Overtime app's Claims tab.
+    if (/[?&]history\b/.test(location.search) && state.settings.onboarded) { route = { tab: 'history', shiftId: null, from: 'claims' }; history.replaceState(null, '', location.pathname); }
     // "Start on-call shift" on the Main menu starts the period straight away.
     if (new URLSearchParams(location.search).get('start') === '1') {
       if (state.settings.onboarded && !activeShift()) {

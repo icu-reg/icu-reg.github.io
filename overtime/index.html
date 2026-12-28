@@ -23,7 +23,7 @@
     var ah = (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {};
     var adding = !!(ah.onboarded && ah.addHospital && Date.now() - (ah.addHospital.at || 0) < 36e5);
     var onNow = ((JSON.parse(localStorage.getItem('oncall-log-v1')) || {}).shifts || []).some(function (s) { return !s.end || (new Date(s.end) > new Date() && new Date(s.start) <= new Date()); });
-    if (!adding && (onNow || localStorage.getItem('ot-last-section') === 'oncall') && !/[?&](menu|settings)\b/.test(location.search)) {
+    if (!adding && (onNow || localStorage.getItem('ot-last-section') === 'oncall') && !/[?&](menu|settings|claims)\b/.test(location.search)) {
       var st = (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {}, d = new Date();
       var cy = d.getMonth() >= 1 ? d.getFullYear() : d.getFullYear() - 1;
       if (/^reg/.test(st.level || '') && !(cy >= 2027 && (st.yearGreeted || 0) < cy)) location.replace('oncall/');
@@ -33,7 +33,8 @@
     if (!adding && ws.workplace === 'monash' && ws.onboarded) location.replace('oncall/');
     // The on-call section's Settings tab opens the one Settings page here.
     window.OT_OPEN_SETTINGS = /[?&]settings\b/.test(location.search);
-    if (/[?&](menu|settings)\b/.test(location.search)) history.replaceState(null, '', location.pathname);
+    window.OT_OPEN_CLAIMS = /[?&]claims\b/.test(location.search); // back from previous on-call claims
+    if (/[?&](menu|settings|claims)\b/.test(location.search)) history.replaceState(null, '', location.pathname);
   } catch (e) {}
 </script>
 <link rel="manifest" href="manifest.webmanifest">

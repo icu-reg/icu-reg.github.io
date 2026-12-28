@@ -44,7 +44,7 @@
 
   // ---------- state ----------
   let state = load();
-  let route = window.OT_OPEN_SETTINGS ? { tab: 'me', from: 'oncall' } : { tab: 'log' };
+  let route = window.OT_OPEN_SETTINGS ? { tab: 'me', from: 'oncall' } : { tab: window.OT_OPEN_CLAIMS ? 'claims' : 'log' };
   let wiz = null; // the step-by-step log in progress
   let otScreen = false; // registrars: showing the Overtime screen rather than the Main menu
 
@@ -276,7 +276,10 @@
       if (wiz && wiz.step === 0 && isRegistrar() && otScreen) { $('#back').hidden = false; $('#back').textContent = '‹ Main menu'; }
     }
     else if (route.tab === 'payslip') { $('#title').textContent = 'Check my payslip'; $('#back').hidden = false; $('#back').textContent = '‹ Back'; view.innerHTML = payslipView(); }
-    else if (route.tab === 'claims') { $('#title').textContent = 'Claims'; view.innerHTML = claimsView(); }
+    else if (route.tab === 'claims') { 
+      $('#title').textContent = route.overtime ? 'Overtime claims' : 'Claims'; view.innerHTML = claimsView();
+      if (route.overtime) { $('#back').hidden = false; $('#back').textContent = '‹ Claims'; }
+    }
     else {
       $('#title').textContent = 'Settings'; view.innerHTML = meView();
       if (route.from === 'oncall') { $('#back').hidden = false; $('#back').textContent = '‹ On call'; }
@@ -729,44 +732,22 @@
   }
 
   function claimsView() {
-    const u = unsent(), t = sumOf(u);
+    // Registrars choose which kind first; everyone else only has overtime.
+    if (isRegistrar() && !route.overtime) {
+      return `<div class="choices">
+          <button class="choice home-choice main-choice" data-act="previous-overtime"><b>Overtime claims</b><span>View previous claims</span></button>
+          <button class="choice home-choice main-choice" data-act="previous-oncall"><b>On-call claims</b><span>View previous claims</span></button>
+        </div>`;
+    }
     const now = payPeriod(isoDate(new Date()));
     const prev = payPeriod(isoDate(parseDate(now.start).getTime() - 864e5));
-    const inPeriod = (p) => state.entries.filter((e) => e.date >= p.start && e.date <= p.end);
-    const periodCard = (title, p) => {
-      const s = sumOf(inPeriod(p));
-      return `<h2 class="section-title">${title} <span class="muted">· ${periodText(p)}</span></h2>
-        <div class="card">
-          <p><b>${fmtMins(s.mins)}</b> over ${s.count} day${s.count === 1 ? '' : 's'}${hourlyRate() && s.count ? ` · <b>${money(s.amount)}</b> before tax` : ''}</p>
-          <p class="muted small" style="margin-top:4px">${s.count ? `${hrs(s.paidHours * 60)} paid hours · ` : ''}Claims due ${dueText(p)}</p>
-        </div>`;
+    const period = (title, p) => {
+      const s = sumOf(state.entries.filter((e) => e.date >= p.start && e.date <= p.end));
+      return `<div class="payline"><span><b>${title}</b><small>${periodText(p)} · ${s.count ? fmtMins(s.mins) : 'none logged'}</small></span><span>${hourlyRate() ? money(s.amount) : ''}</span></div>`;
     };
     const forms = sentForms();
-    const row = (e) => {
-      const m = minutesOf(e), p = payFor(e);
-      return `<button class="row" data-act="edit" data-id="${esc(e.id)}">
-        <span class="time">${esc(ddmm(e.date))}</span>
-        <span class="body"><span class="line1">${esc(e.start)} – ${esc(e.finish)} · ${fmtMins(m)}</span>
-        <span class="line2">${isTeaching(e) ? esc(entrySummary(e)) : reasonsOf(e.reason).length > 1 ? `Reasons ${reasonText(e.reason)}` : `Reason ${reasonText(e.reason)} · ${esc(REASONS[reasonsOf(e.reason)[0]]?.short || '')}`}${isHeld(e) ? ` · claim from ${esc(fmtDay(holdUntil(e)))}` : ''}${e.sentAt ? ` · sent ${esc(fmtDay(isoDate(e.sentAt)))}` : ''}</span></span>
-        ${hourlyRate() ? `<span class="small" style="font-weight:600">${money(p.amount)}</span>` : ''}
-        <span class="chev" aria-hidden="true">›</span></button>`;
-    };
     return `
-      <h2 class="section-title" style="margin-top:4px">Not sent yet</h2>
-      ${u.length ? `<div class="totals" style="margin-bottom:12px">
-          <div><b>${u.length}</b><span>day${u.length === 1 ? '' : 's'}</span></div>
-          <div><b>${hrs(t.mins)} h</b><span>overtime</span></div>
-          <div><b>${hourlyRate() ? money(t.amount) : '—'}</b><span>before tax</span></div>
-        </div>
-        <div class="list">${u.map(row).join('')}</div>
-        <button class="btn primary" data-act="send-all">Email all ${u.length} as one claim</button>`
-        : '<div class="list"><div class="empty">Nothing waiting to be sent.</div></div>'}
-      ${dueBanners()}
-      ${waitingSection()}
-      ${periodCard('This pay period', now)}
-      ${periodCard('Last pay period', prev)}
-      ${forms.length ? `<h2 class="section-title">Sent forms <span class="muted">· tap to view, save or mark paid</span></h2>
-        ${unpaidNote()}
+      ${forms.length ? `<h2 class="section-title" style="margin-top:4px">Sent forms <span class="muted">· tap to view or save</span></h2>
         <div class="list">${forms.map((f, i) => {
           const s = sumOf(f.entries);
           const first = f.entries[0].date, last = f.entries[f.entries.length - 1].date;
@@ -776,7 +757,11 @@
             <span class="pay-tag ${f.paidAt ? 'paid' : unpaidTooLong(f) ? 'overdue' : ''}">${f.paidAt ? '✓ Paid' : unpaidTooLong(f) ? 'Not paid yet?' : 'Awaiting payment'}</span></span>
             ${hourlyRate() ? `<span class="small" style="font-weight:600">${money(s.amount)}</span>` : ''}
             <span class="chev" aria-hidden="true">›</span></button>`;
-        }).join('')}</div>` : ''}`;
+        }).join('')}</div>` : '<div class="list"><div class="empty">No overtime claims sent yet.</div></div>'}
+      <button class="btn soft" data-act="go-payslip">Check my payslip</button>
+      <h2 class="section-title">Overtime earnings</h2>
+      <section class="card">${period('This pay period', now)}${period('Last pay period', prev)}
+        <p class="muted small" style="margin-top:8px">Estimates before tax.</p></section>`;
   }
 
   // Forms already sent (or saved and marked as claimed): the days marked at the same moment form one claim.
@@ -1440,7 +1425,8 @@
     'open-ot'() { otScreen = true; wiz = newWiz(); render(); scrollTop(); },
     // Header "‹ Main menu" on the Overtime screen.
     back() {
-      if (route.tab === 'payslip') { route = { tab: route.prev || 'log' }; render(); scrollTop(); return; }
+      if (route.tab === 'payslip') { route = route.prev || { tab: 'log' }; render(); scrollTop(); return; }
+      if (route.overtime) { route = { tab: 'claims' }; render(); scrollTop(); return; }
       if (route.from === 'oncall') { location.href = 'oncall/'; return; }
       otScreen = false; wiz = newWiz(); render(); scrollTop(); },
     // The app reopens on the on-call screen until they come back to this menu.
@@ -1611,8 +1597,9 @@
       openSentForm({ ...f, paidAt });
       render();
     },
-    'go-claims'() { route = { tab: 'claims' }; render(); scrollTop(); },
-    'go-payslip'() { route = { tab: 'payslip', prev: route.tab }; render(); scrollTop(); },
+    'previous-overtime'() { route = { tab: 'claims', overtime: true }; render(); scrollTop(); },
+    'previous-oncall'() { location.href = 'oncall/?history'; },
+    'go-payslip'() { route = { tab: 'payslip', prev: route }; render(); scrollTop(); },
     'payslip-paid'(el) {
       const f = sentForms().find((x) => x.sentAt === el.dataset.sent);
       if (!f) return;
