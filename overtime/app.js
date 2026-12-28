@@ -885,7 +885,7 @@
       </div>
       <h2 class="section-title">Backup</h2>
       <div class="card">
-        <p class="small muted" style="margin-bottom:12px">${isRegistrar() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Everything is stored only on this phone. The app only sends anonymous counts (app opened, added to a Home Screen, claim form made), never your details, patients or pay.</p>
+        <p class="small muted" style="margin-bottom:12px">${isRegistrar() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Your claims and details are stored only on this phone.</p>
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
