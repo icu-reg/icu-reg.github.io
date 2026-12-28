@@ -13,7 +13,7 @@ Plain static files, no build step, published with GitHub Pages from the branch r
 | `vendor/` | PDF and QR code libraries |
 
 - **On-call allowance:** 2.5% of the weekly rate per 24 hours on call, 3.5% for each 24 hours that touches a Victorian public holiday (automatic, can be changed in Edit times).
-- **Grampians Health:** one form (`overtime/form/grampians-claim.pdf`, filled in by `overtime/grampians.js`) for overtime, phone calls and recalls. Each pay period gets its own sheet. Pay fortnights run from 4–17 August 2025 (a week out from the Alfred's). The form has no travel box, so the km for each recall go in the email. Its claims address and deadline aren't known: people enter the address, and nothing is marked late.
+- **Grampians Health:** one form (`overtime/form/grampians-claim.pdf`, filled in by `overtime/grampians.js`) for overtime, phone calls and recalls. Each pay period gets its own sheet. Pay fortnights run from 4–17 August 2025 (a week out from the Alfred's). The form has no travel box, so the km for each recall go in the email. Claims are due 9am on the Monday after, as at the Alfred. Its claims address isn't known, so people enter it.
 - **Patient details:** URNs and initials are cleared 4 weeks after the claim is marked as sent.
 
 ---

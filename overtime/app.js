@@ -142,8 +142,8 @@
   // Teaching-not-provided claims can only be made once their 4 weeks are up, so their deadline
   // follows the pay period they become claimable in, not the teaching date.
   const claimDate = (e) => (e.kind === 'unprovided' ? holdUntil(e) : e.date);
-  // Grampians: the claim deadline isn't known, so nothing is called late.
-  const isLate = (e) => !isGrampians() && Date.now() > payPeriod(claimDate(e)).due.getTime();
+  const isLateDay = (date) => Date.now() > payPeriod(date).due.getTime();
+  const isLate = (e) => isLateDay(claimDate(e));
   function sumOf(entries) {
     return entries.reduce((t, e) => {
       const m = minutesOf(e), p = payFor(e);
@@ -336,7 +336,7 @@
 
   // When days are waiting to send: when they're due, or that they're overdue.
   function deadlineNote(u) {
-    if (!u.length || isGrampians()) return '';
+    if (!u.length) return '';
     // The claim due soonest decides the note.
     const first = [...u].sort((a, b) => claimDate(a).localeCompare(claimDate(b)))[0];
     const p = payPeriod(claimDate(first));
@@ -1264,8 +1264,9 @@
     const subject = `${isGrampians() ? kind[0].toUpperCase() + kind.slice(1) : 'Unrostered overtime'} claim – ${who || 'Doctor'} – ${dates}`;
     // Gmail on iPhone joins these lines into one: "Hello MWU - please see the attached overtime form, Many thanks, Name"
     // Gmail joins the lines: "Hello MWU - please see the attached overtime form. Reason for late submission: … Many thanks, Name"
+    const extra = isGrampians() ? [travelText(shifts), lateReason ? `Reason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.` : ''].filter(Boolean).join('\n\n') : '';
     const body = isGrampians()
-      ? `Hello - please see the attached ${kind} claim form${travelText(shifts) ? `.\n\n${travelText(shifts)}\n\n` : ',\n\n'}Many thanks,\n${who}` : lateReason
+      ? `Hello - please see the attached ${kind} claim form${extra ? `.\n\n${extra}\n\n` : ',\n\n'}Many thanks,\n${who}` : lateReason
       ? `Hello MWU - please see the attached overtime form.\n\nReason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.\n\nMany thanks,\n${who}`
       : `Hello MWU - please see the attached overtime form,\n\nMany thanks,\n${who}`;
     const filename = `${subject.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
@@ -1318,16 +1319,26 @@
   }
   function askGrampians(entries, shifts) {
     const st = state.settings;
-    const latest = [...entries.map(claimDate), ...callsOf(shifts).map((c) => isoDate(c.time))].sort().pop();
+    const days = [...entries.map(claimDate), ...callsOf(shifts).map((c) => isoDate(c.time))].sort(), latest = days[days.length - 1];
+    const late = days.filter(isLateDay);
     openSheet('Claim form', `
       <label class="field"><span>Unit (optional)</span>
         <select name="unit"><option value="">Leave blank</option>${window.Grampians.units(st.level).map((u) => `<option value="${esc(u.name)}" ${st.claimUnit === u.name ? 'selected' : ''}>${esc(u.name)} (${u.code})</option>`).join('')}</select></label>
       <label class="field"><span>Pay period ending</span>
         <input type="date" name="periodEnd" value="${payPeriod(latest).end}"></label>
       <p class="muted small" style="margin:-6px 4px 0">Worked out for you. Change it if your payslip says something different.</p>
+      ${late.length ? `<p class="note" style="margin:14px 0 10px">${late.length === days.length ? 'This claim is' : 'Some of this claim is'} past the claim deadline (${esc(dueText(payPeriod(late[0])))}).</p>
+        <label class="field"><span>Reason for late submission</span>
+          <textarea name="lateReason" rows="2" placeholder="e.g. On leave"></textarea></label>` : ''}
       <button type="submit" class="btn primary huge" style="margin-top:14px">Continue</button>`, (d) => {
       st.claimUnit = d.unit || ''; if (d.periodEnd && d.periodEnd !== payPeriod(latest).end) st.periodEnd = d.periodEnd; save();
-      openSend(entries, st.claimUnit, '', shifts);
+      // Checked again, as changing the pay period moves the deadline.
+      const lateNow = days.some(isLateDay), lateReason = lateNow ? String(d.lateReason || '').trim() : '';
+      if (lateNow && !lateReason) {
+        if (!('lateReason' in d)) askGrampians(entries, shifts);
+        toast('Add a reason for late submission'); $('#sheet-form [name=lateReason]')?.focus(); return false;
+      }
+      openSend(entries, st.claimUnit, lateReason, shifts);
       return false;
     }, 'Next');
     $('#sheet-save').style.visibility = 'hidden';
@@ -1738,7 +1749,7 @@
       });
       if ((pendingSend.shifts || []).length) {
         const d = onCallData(), ids = pendingSend.shifts.map((s) => s.id);
-        d.shifts.forEach((s) => { if (ids.includes(s.id)) Object.assign(s, { sentAt: now, paidAt: null, sentUnit: pendingSend.unit || '', lateReason: '' }); });
+        d.shifts.forEach((s) => { if (ids.includes(s.id)) Object.assign(s, { sentAt: now, paidAt: null, sentUnit: pendingSend.unit || '', lateReason: pendingSend.lateReason || '' }); });
         saveOnCallData(d);
       }
       if (wiz && wiz.step === 5) wiz = null;
