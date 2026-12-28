@@ -24,6 +24,8 @@
     '2027-01-01', '2027-01-26', '2027-03-08', '2027-03-26', '2027-03-27', '2027-03-28', '2027-03-29', '2027-04-25',
     '2027-06-14', '2027-09-24', '2027-11-02', '2027-12-25', '2027-12-26', '2027-12-27', '2027-12-28',
   ]);
+  // Grampians Health pay fortnights: one ran 4-17 August 2025 (a week out from the Alfred's).
+  const GRAMPIANS_PERIOD_END = '2025-08-17';
   const SHORT = { alfred: 'Alfred', monash: 'Monash Health', grampians: 'Grampians Health' };
   const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const settings = () => (read(OT) || {}).settings || {};
@@ -133,5 +135,5 @@
     LIST.forEach(([id]) => { const kept = read(SAVED + id); if (kept && clearOldPatients(kept.oncall)) localStorage.setItem(SAVED + id, JSON.stringify(kept)); });
   } catch {}
 
-  window.Hospitals = { DISCLAIMER, PUBLIC_HOLIDAYS, LIST, PENDING, paidInfo, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved, eraseEverything, newRequest };
+  window.Hospitals = { DISCLAIMER, GRAMPIANS_PERIOD_END, PUBLIC_HOLIDAYS, LIST, PENDING, paidInfo, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved, eraseEverything, newRequest };
 })();

@@ -372,7 +372,7 @@
   // Running totals of on-call pay: by pay fortnight (an on-call counts in the fortnight it started)
   // and for the clinical year from 1 February.
   function fortnightStart(d) {
-    const known = isGrampians() && otSettings().periodEnd;
+    const known = isGrampians() && (otSettings().periodEnd || window.Hospitals.GRAMPIANS_PERIOD_END);
     const anchor = known ? new Date(known + 'T00:00') : new Date(2026, 10, 16), x = new Date(d); x.setHours(12, 0, 0, 0);
     if (known) anchor.setDate(anchor.getDate() + 1);
     const k = Math.floor(Math.round((x - anchor) / 864e5) / 14);
@@ -397,8 +397,8 @@
     const row = (label, detail, e) => `<div class="payline"><span><b>${label}</b><small>${detail}${e.count ? ` · ${e.count} on-call${e.count === 1 ? '' : 's'}` : ''}</small></span><span>${money(e.total)}</span></div>`;
     return `<h2 class="section-title">On-call earnings</h2>
       <section class="card">
-        ${isGrampians() && !otSettings().periodEnd ? '' : `${row('This pay period', `${day(start)} – ${day(lastDay(end))}`, earnedBetween(start, far))}
-        ${row('Last pay period', `${day(prev)} – ${day(lastDay(start))}`, earnedBetween(prev, start))}`}
+        ${row('This pay period', `${day(start)} – ${day(lastDay(end))}`, earnedBetween(start, far))}
+        ${row('Last pay period', `${day(prev)} – ${day(lastDay(start))}`, earnedBetween(prev, start))}
         ${row(`${cy} clinical year`, 'Since 1 Feb', earnedBetween(cyStart, far))}
         <p class="muted small" style="margin-top:8px">Estimates before tax, including allowances.</p>
       </section>`;

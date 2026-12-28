@@ -127,8 +127,8 @@
   const PAY_ANCHOR = '2026-11-16';
   function payPeriod(date) {
     const a = parseDate(PAY_ANCHOR);
-    // Grampians: worked out from the last day of a pay period, once they've entered one.
-    if (isGrampians() && state.settings.periodEnd) { a.setTime(parseDate(state.settings.periodEnd)); a.setDate(a.getDate() + 1); }
+    // Grampians has its own fortnights; a date changed on the claim form takes over from the built-in one.
+    if (isGrampians()) { a.setTime(parseDate(state.settings.periodEnd || Hospitals.GRAMPIANS_PERIOD_END)); a.setDate(a.getDate() + 1); }
     const d = parseDate(date);
     const k = Math.floor(Math.round((d - a) / 864e5) / 14);
     const start = new Date(a); start.setDate(a.getDate() + k * 14);
@@ -772,7 +772,7 @@
         }).join('')}</div>` : '<div class="list"><div class="empty">No overtime claims sent yet.</div></div>'}
       <button class="btn soft" data-act="go-payslip">Check my payslip</button>
       <h2 class="section-title">Overtime earnings</h2>
-      <section class="card">${isGrampians() && !state.settings.periodEnd ? '<p class="muted small">Add the last day of a pay period in Settings to see these.</p>' : `${period('This pay period', now)}${period('Last pay period', prev)}`}
+      <section class="card">${period('This pay period', now)}${period('Last pay period', prev)}
         <p class="muted small" style="margin-top:8px">Estimates before tax.</p></section>`;
   }
 
@@ -896,8 +896,6 @@
         <select data-setting="level"><option value="">Choose…</option>${LEVELS.map(([id, name, , , code]) => `<option value="${id}" ${st.level === id ? 'selected' : ''}>${esc(name)} (${code})</option>`).join('')}</select></label>
       ${f('customRate', 'Your own hourly rate (optional, overrides level)', 'inputmode="decimal" placeholder="e.g. 63.33"')}
       <p class="muted small" style="margin:-6px 4px 0">Rates from the AMA Victoria Doctors in Training Agreement 2022–2026 (as at ${RATES_FROM}) plus the 6% MOU increase. Each day: first 2 hours at 150%, then 200%.</p>
-      ${isGrampians() ? `<label class="field" style="margin-top:14px"><span>Last day of any pay period (for “Period Ending” on the form)</span>
-        <input type="date" data-setting="periodEnd" value="${esc(st.periodEnd)}"></label>` : ''}
       ${isRegistrar() ? onCallSettings() : ''}
       <h2 class="section-title">Email</h2>
       ${f('emailTo', 'Send claims to', `type="email" inputmode="email" autocapitalize="off" placeholder="${isGrampians() ? 'Where your claims go' : DEFAULT_TO}"`)}
@@ -1304,7 +1302,7 @@
     // A sheet covers one pay period, so claims from different ones go on separate sheets.
     const sheets = new Map();
     rows.forEach((r) => {
-      const end = state.settings.periodEnd ? payPeriod(r.period).end : '';
+      const end = payPeriod(r.period).end;
       if (!sheets.has(end)) sheets.set(end, { periodEnd: end, rows: [] });
       sheets.get(end).rows.push({ ...r, date: `${parseDate(r.date).toLocaleDateString('en-AU', { weekday: 'short' })} ${ddmm(r.date)}` });
     });
@@ -1317,11 +1315,11 @@
     openSheet('Claim form', `
       <label class="field"><span>Unit (optional)</span>
         <select name="unit"><option value="">Leave blank</option>${window.Grampians.units(st.level).map((u) => `<option value="${esc(u.name)}" ${st.claimUnit === u.name ? 'selected' : ''}>${esc(u.name)} (${u.code})</option>`).join('')}</select></label>
-      <label class="field"><span>Pay period ending (optional)</span>
-        <input type="date" name="periodEnd" value="${st.periodEnd ? payPeriod(latest).end : ''}"></label>
-      <p class="muted small" style="margin:-6px 4px 0">The last day of the pay period, from your payslip. After the first time the app works it out for you.</p>
+      <label class="field"><span>Pay period ending</span>
+        <input type="date" name="periodEnd" value="${payPeriod(latest).end}"></label>
+      <p class="muted small" style="margin:-6px 4px 0">Worked out for you. Change it if your payslip says something different.</p>
       <button type="submit" class="btn primary huge" style="margin-top:14px">Continue</button>`, (d) => {
-      st.claimUnit = d.unit || ''; st.periodEnd = d.periodEnd || ''; save();
+      st.claimUnit = d.unit || ''; if (d.periodEnd && d.periodEnd !== payPeriod(latest).end) st.periodEnd = d.periodEnd; save();
       openSend(entries, st.claimUnit, '', shifts);
       return false;
     }, 'Next');
@@ -1330,9 +1328,9 @@
   function grampiansSummary(p) {
     const calls = callsOf(p.shifts), recalls = calls.filter((c) => c.type === 'recall').length, phones = calls.length - recalls;
     const n = (k, word) => (k ? `${k} ${word}${k === 1 ? '' : 's'}` : '');
-    const ends = state.settings.periodEnd ? [...new Set([...p.entries.map(claimDate), ...calls.map((c) => isoDate(c.time))].map((d) => payPeriod(d).end))].sort() : [];
+    const ends = [...new Set([...p.entries.map(claimDate), ...calls.map((c) => isoDate(c.time))].map((d) => payPeriod(d).end))].sort();
     return `<p><b>${[n(p.entries.length, 'overtime day'), n(phones, 'phone call'), n(recalls, 'recall')].filter(Boolean).join(' · ')}</b></p>
-      <p class="muted small" style="margin-top:2px">${ends.length ? `Pay period ending ${ends.map((d) => esc(shortDate(d))).join(' and ')}${ends.length > 1 ? ' (a sheet for each)' : ''}` : 'Pay period left blank'}</p>`;
+      <p class="muted small" style="margin-top:2px">Pay period ending ${ends.map((d) => esc(shortDate(d))).join(' and ')}${ends.length > 1 ? ' (a sheet for each)' : ''}</p>`;
   }
   // Opened from the on-call section: '?claim=all' or the on-calls picked there. Closing goes back.
   let claimFromOnCall = false;
