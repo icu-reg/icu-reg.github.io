@@ -730,7 +730,7 @@
     const html = `<div class="cf">
       <div class="paybanner" id="paybanner"></div>
       <div class="seg" role="radiogroup" aria-label="Type of recall">
-        ${Object.entries(TYPE_LABELS).map(([k, v]) => `<label><input type="radio" name="type" value="${k}" ${c.type === k ? 'checked' : ''}><span>${v}</span></label>`).join('')}
+        ${Object.entries(TYPE_LABELS).map(([k, v]) => `<label><input type="radio" name="type" value="${k}" ${c.type === k ? 'checked' : ''} ${k === 'recall' && isMonash() && c.type !== 'recall' ? 'disabled' : ''}><span>${v}</span></label>`).join('')}
       </div>
       <div class="urn-row">
         <label class="cf-field"><span>Patient URN</span>
@@ -876,8 +876,9 @@
       return `${head('What kind of call?')}
         <div class="choices">
           <button class="choice kind-choice" data-act="cw-type" data-type="phone"><b>Remote</b><span>By phone or computer, from home</span></button>
-          <button class="choice kind-choice" data-act="cw-type" data-type="recall"><b>Went in</b><span>You had to go into the hospital</span></button>
-        </div>`;
+          <button class="choice kind-choice" data-act="cw-type" data-type="recall" ${isMonash() ? 'disabled' : ''}><b>Went in</b><span>You had to go into the hospital</span></button>
+        </div>
+        ${isMonash() ? '<p class="note" style="margin-top:12px">⚠️ Physical recall for Monash Health is in development. For now, only remote calls can be logged here.</p>' : ''}`;
     }
     if (cw.step === 'time') {
       if (cw.manualTime) {
