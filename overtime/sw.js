@@ -1,7 +1,7 @@
 // Offline support for the Overtime app: network first (so updates arrive), cached copy when offline.
-const CACHE = 'overtime-v50';
+const CACHE = 'overtime-v51';
 const SHELL = [
-  './', 'index.html', 'app.js', 'overtime.css', 'manifest.webmanifest',
+  './', 'index.html', 'app.js', 'hospital.js', 'overtime.css', 'manifest.webmanifest',
   'form/unrostered-overtime-claim.pdf',
   'icons/clock-180.png', 'icons/clock-192.png', 'icons/clock-512.png',
   '../styles.css', '../vendor/pdf-lib.min.js', '../vendor/qrcode.js',

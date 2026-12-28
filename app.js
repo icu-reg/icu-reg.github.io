@@ -311,7 +311,7 @@
           <span class="body"><span class="line1">${esc(shiftRange(last))}</span>
           <span class="line2">${shiftCalls(last.id).length} call(s) · tap to review or make the PDF</span></span>
           <span class="chev" aria-hidden="true">›</span></button></div>` : ''}
-        ${earningsCard()}`;
+        ${earningsCard()}${EMBED ? window.Hospitals.tag() : ''}`;
     }
 
     const calls = shiftCalls(s.id);
@@ -330,7 +330,7 @@
       ${EMBED ? `<button class="btn soft" data-act="go-history">On-call history &amp; recall forms</button>` : ''}
       <h2 class="section-title">Calls this period</h2>
       ${callList([...calls].reverse(), 'No calls yet.')}
-      ${earningsCard()}`;
+      ${earningsCard()}${EMBED ? window.Hospitals.tag() : ''}`;
   }
 
   // Running totals of on-call pay: by pay fortnight (an on-call counts in the fortnight it started)
@@ -471,8 +471,10 @@
         <div class="btn-row" style="margin-top:10px"><button class="btn soft" data-act="draw-signature">Redo</button><button class="btn danger" data-act="remove-signature">Remove</button></div>`
         : '<button class="btn soft" data-act="draw-signature">Add my signature</button>'}
       </div>
+      ${window.Hospitals.card()}
       <h2 class="section-title">Backup of on-call data</h2>
       <div class="card">
+        ${window.Hospitals.others().some(window.Hospitals.saved) ? `<p class="small muted" style="margin-bottom:12px">This covers ${window.Hospitals.short(window.Hospitals.current())} only. Change hospital to back up the other one.</p>` : ''}
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
@@ -1470,7 +1472,8 @@
       try {
         const data = JSON.parse(reader.result);
         if (!data || !Array.isArray(data.shifts) || !Array.isArray(data.calls)) throw new Error('bad');
-        if (!confirm(`Replace everything on this phone with the backup (${data.shifts.length} on-call periods, ${data.calls.length} calls)?`)) return;
+        if (isMonash() && (data.settings || {}).form === 'alfred') { toast('That backup is for the Alfred — change hospital first'); return; }
+        if (!confirm(`Replace ${isMonash() ? 'your Monash Health records' : 'everything on this phone'} with the backup (${data.shifts.length} on-call periods, ${data.calls.length} calls)?`)) return;
         state = { settings: { ...(data.settings || {}), onboarded: true }, shifts: data.shifts, calls: data.calls };
         save(); render(); toast('Backup restored');
       } catch { toast('That file is not an On-Call Log backup'); }
@@ -1499,6 +1502,10 @@
         if (new Date(start) > new Date(Date.now() + 5 * 60000)) { toast('That time is in the future'); return false; }
         startShiftAt(start);
       }, 'Start');
+    },
+    'change-hospital'() { openSheet('Change hospital', window.Hospitals.sheet(), null); $('#sheet-save').style.visibility = 'hidden'; },
+    'hospital-switch'(el) {
+      if (window.Hospitals.switchTo(el.dataset.to)) location.replace('../'); else toast('Could not switch — phone storage may be full');
     },
     'start-ago'(el) { closeSheet(); startShiftAt(new Date(Date.now() - Number(el.dataset.min) * 60000).toISOString()); },
     'change-start'() { const s = activeShift(); if (s) shiftForm(s); },

@@ -376,7 +376,8 @@
         <div class="choices">
           <button class="choice home-choice main-choice" data-act="open-ot"><b>Overtime</b>${otNote ? `<span>${esc(otNote)}</span>` : ''}</button>
           <button class="choice home-choice main-choice ${onCallNow() ? 'oncall-now' : ''}" data-act="open-oncall"><b>On call</b>${onCallNow() ? '<span>On call now — log a call</span>' : ''}</button>
-        </div>`;
+        </div>
+        ${Hospitals.tag()}`;
     }
     if (w.step === 0) {
       // Overtime screen: log, or make the claim form from what's logged.
@@ -391,7 +392,8 @@
         </div>
         ${u.length ? `<h2 class="section-title">Ready to send <span class="muted">· tap to edit</span></h2>
           <div class="list">${u.map((e) => entryRow(e)).join('')}</div>` : ''}
-        ${waitingSection()}`;
+        ${waitingSection()}
+        ${isRegistrar() ? '' : Hospitals.tag()}`;
     }
     if (w.step === 'type') {
       return `${plainHead('What kind of overtime?')}
@@ -863,6 +865,7 @@
         : `<p class="small muted" style="margin-bottom:12px">Without one, your typed name goes in the signature box.</p>
         <button class="btn soft" data-act="draw-signature">Add my signature</button>`}
       </div>
+      ${Hospitals.card()}
       <h2 class="section-title">Share with a colleague</h2>
       <div class="card center">
         <div class="qr">${qrSvg(APP_URL)}</div>
@@ -876,7 +879,7 @@
       </div>
       <h2 class="section-title">Backup</h2>
       <div class="card">
-        <p class="small muted" style="margin-bottom:12px">${isRegistrar() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. ' : ''}Everything is stored only on this phone. The app only counts anonymous app opens, so we know how many people use it.</p>
+        <p class="small muted" style="margin-bottom:12px">${isRegistrar() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Everything is stored only on this phone. The app only counts anonymous app opens, so we know how many people use it.</p>
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
@@ -885,18 +888,20 @@
   }
 
   // ---------- first-run setup ----------
-  // Workplaces the app has a claim form for. More hospitals can be added here as their forms arrive.
-  // Monash Health has only its recall form so far, so Monash doctors get the on-call section alone.
-  const WORKPLACES = [['alfred', 'Bayside Health - Alfred'], ['monash', 'Monash Health']];
+  // The hospitals, and switching between them, are in hospital.js.
+  const Hospitals = window.Hospitals, WORKPLACES = Hospitals.LIST;
   const SUGGEST_EMAIL = 'zakarydoherty@gmail.com';
   const suggestLink = () => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent('Overtime Claims app – hospital suggestion')}`
     + `&body=${encodeURIComponent("Hi,\n\nI'd like the Overtime Claims app to work at:\n\nHospital / health service:\n\n(If you can, attach a blank copy of that hospital's overtime claim form.)\n\nThanks")}`;
   const feedbackLink = () => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent('Overtime Claims app – feedback')}`
     + `&body=${encodeURIComponent("Hi,\n\nWhat happened, or what would you change?\n\n\nPhone and iOS version (if it's a problem):\n\nThanks")}`;
 
-  let welcomeStep = 0;
+  // Setting up a second hospital: the first one is put away, and the hospital is already chosen.
+  const firstHospital = () => Hospitals.others().find(Hospitals.saved);
+  let welcomeStep = !state.settings.onboarded && firstHospital() ? 1 : 0;
   function welcomeView() {
     const st = state.settings;
+    const first = firstHospital();
     const dots = `<div class="dots" aria-hidden="true">${[0, 1, 2, 3].map((i) => `<i class="${i === welcomeStep ? 'on' : ''}"></i>`).join('')}</div>`;
     const back = welcomeStep ? '<button class="link" data-act="welcome-back">‹ Back</button>' : '';
     if (welcomeStep === 0) {
@@ -913,15 +918,15 @@
     if (welcomeStep === 1) {
       return `<div class="welcome">
         <h2>Your name</h2>
-        <p class="muted">This goes on your overtime claim form.</p>
+        <p class="muted">${first ? `Setting up ${Hospitals.short(st.workplace)}. ` : ''}This goes on your ${st.workplace === 'monash' ? 'recall' : 'overtime claim'} form.</p>
         ${dots}
         <label class="field"><span>Your full name</span>
           <input data-setting="name" value="${esc(st.name)}" autocomplete="name" autocapitalize="words"></label>
-        <label class="field"><span>Employee number (optional)</span>
+        <label class="field"><span>${first ? `${Hospitals.short(st.workplace)} employee number (optional)` : 'Employee number (optional)'}</span>
           <input data-setting="employeeId" value="${esc(st.employeeId)}" inputmode="numeric" autocomplete="off" placeholder="Skip if you don’t have it handy"></label>
         <p class="muted small" style="margin:-6px 4px 16px">You’ll find it on your payslip. You can add it later in Settings.</p>
         <button class="btn primary huge" data-act="welcome-next">Continue</button>
-        ${back}
+        ${first ? `<button class="link" data-act="hospital-switch" data-to="${first}">Cancel and go back to ${Hospitals.short(first)}</button>` : back}
       </div>`;
     }
     if (welcomeStep === 2) {
@@ -939,12 +944,12 @@
     if (welcomeStep === 3) {
       return `<div class="welcome">
         <h2>Your signature</h2>
-        <p class="muted">Draw your signature with your finger. This will be automatically added to your overtime form.</p>
+        <p class="muted">Draw your signature with your finger. This will be automatically added to your ${st.workplace === 'monash' ? 'recall' : 'overtime'} form.</p>
         ${dots}
         <canvas id="sigpad" class="sigpad"></canvas>
         <button class="btn outline" data-act="clear-pad" style="margin-top:10px">Clear</button>
         <button class="btn primary huge" data-act="welcome-finish">Save signature</button>
-        <button class="btn outline" data-act="welcome-skip-sign">Skip for now</button>
+        <button class="btn outline" data-act="welcome-skip-sign">${st.signature ? 'Keep my saved signature' : 'Skip for now'}</button>
         ${back}
       </div>`;
     }
@@ -1315,6 +1320,7 @@
         const oc = data && (hasOt ? data.oncall : data);
         const hasOc = !!oc && Array.isArray(oc.shifts) && Array.isArray(oc.calls);
         if (!hasOt && !hasOc) throw new Error('bad');
+        if ((hasOt && (data.settings || {}).workplace === 'monash') || (hasOc && (oc.settings || {}).form === 'monash')) { toast('That backup is for Monash Health — change hospital first'); return; }
         const what = [hasOt ? `${data.entries.length} overtime days` : '', hasOc ? `${oc.shifts.length} on-call periods, ${oc.calls.length} calls` : ''].filter(Boolean).join(', ');
         if (!confirm(`Replace ${hasOt && hasOc ? 'everything' : hasOt ? 'the overtime' : 'the on-call records'} on this phone with the backup (${what})?`)) return;
         if (hasOt) state = { settings: { ...(data.settings || {}), onboarded: true }, entries: data.entries };
@@ -1588,6 +1594,10 @@
     },
     'welcome-back'() { welcomeStep = Math.max(0, welcomeStep - 1); render(); scrollTop(); },
     'pick-level'(el) { state.settings.level = el.dataset.level; save(); welcomeStep = 3; render(); scrollTop(); },
+    'change-hospital'() { openSheet('Change hospital', Hospitals.sheet(), null); $('#sheet-save').style.visibility = 'hidden'; },
+    'hospital-switch'(el) {
+      if (Hospitals.switchTo(el.dataset.to)) location.replace(location.pathname); else toast('Could not switch — phone storage may be full');
+    },
     'pick-workplace'(el) { state.settings.workplace = el.dataset.workplace; save(); welcomeStep = 1; render(); scrollTop(); },
     'welcome-finish'() {
       if (!sigPad || !sigPad.drawn) { toast('Sign in the box, or tap Skip'); return; }
@@ -1603,8 +1613,10 @@
     },
     restore() { $('#restore-file').click(); },
     wipe() {
-      if (!confirm('Erase ALL overtime, on-call periods, calls and details from this phone?')) return;
+      const other = firstHospital();
+      if (!confirm(`Erase ALL overtime, on-call periods, calls and details from this phone${other ? `, including everything saved for ${Hospitals.short(other)}` : ''}?`)) return;
       if (!confirm('Are you sure? This cannot be undone.')) return;
+      Hospitals.eraseSaved();
       try { localStorage.removeItem(ONCALL_KEY); localStorage.removeItem('ot-last-section'); } catch {}
       route = { tab: 'log' };
       state = { settings: {}, entries: [] }; save(); welcomeStep = 0; wiz = null; render(); toast('All data erased');
@@ -1655,6 +1667,8 @@
     if (bar && bar.offsetHeight) document.documentElement.style.setProperty('--tabbar-h', bar.offsetHeight + 'px');
   }
   window.addEventListener('resize', measureTabbar);
+  // A swipe back can restore this page as it was before a hospital change; reload so nothing is overwritten.
+  window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
   // ---------- new clinical year (1 February) ----------
   // Once a year, from 1 Feb, a welcome with fireworks asks people to update their classification.

@@ -1,0 +1,77 @@
+/* Working at more than one hospital: each keeps its own details and records on this phone, and one is in use at a time.
+   The hospital in use lives under the usual storage keys; the others are kept whole under 'ot-hospital-<id>'. */
+(() => {
+  'use strict';
+  const OT = 'overtime-log-v1', OC = 'oncall-log-v1', SECTION = 'ot-last-section', SAVED = 'ot-hospital-';
+  // Workplaces the app has a claim form for. More hospitals can be added here as their forms arrive.
+  // Monash Health has only its recall form, so Monash doctors get the on-call section alone.
+  const LIST = [['alfred', 'Bayside Health - Alfred'], ['monash', 'Monash Health']];
+  const SHORT = { alfred: 'Alfred', monash: 'Monash Health' };
+  const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const settings = () => (read(OT) || {}).settings || {};
+  // People who set up before the app asked where they work are all at the Alfred.
+  const current = () => settings().workplace || 'alfred';
+  const saved = (id) => !!read(SAVED + id);
+  const others = () => LIST.map(([id]) => id).filter((id) => id !== current());
+  const short = (id) => SHORT[id] || id;
+
+  // Puts the hospital in use away and brings the other one out (or starts its setup). True if it worked.
+  function switchTo(id) {
+    const from = current();
+    if (id === from || !SHORT[id]) return false;
+    const before = [OT, OC, SECTION, SAVED + from, SAVED + id].map((k) => [k, localStorage.getItem(k)]);
+    const put = (k, v) => { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); };
+    try {
+      const ot = read(OT) || { settings: {}, entries: [] }, oc = read(OC), st = ot.settings || {};
+      // A setup that was never finished has nothing worth keeping.
+      if (st.onboarded) put(SAVED + from, JSON.stringify({ overtime: { ...ot, settings: { ...st, workplace: from } }, oncall: oc }));
+      const next = read(SAVED + id);
+      if (next) {
+        put(OC, next.oncall ? JSON.stringify(next.oncall) : null);
+        put(OT, JSON.stringify(next.overtime));
+      } else {
+        // New hospital: keep what belongs to the person, ask again for what belongs to the job.
+        const fresh = { workplace: id };
+        ['name', 'level', 'signature', 'skipInstallGuide', 'hideInstall', 'yearGreeted'].forEach((k) => { if (st[k] != null) fresh[k] = st[k]; });
+        const car = {}, ocs = (oc && oc.settings) || {};
+        ['cylinders', 'engine'].forEach((k) => { if (ocs[k]) car[k] = ocs[k]; });
+        put(OC, JSON.stringify({ settings: car, shifts: [], calls: [] }));
+        put(OT, JSON.stringify({ settings: fresh, entries: [] }));
+      }
+      put(SECTION, null);
+      put(SAVED + id, null);
+      return true;
+    } catch {
+      before.forEach(([k]) => { try { localStorage.removeItem(k); } catch {} });
+      before.forEach(([k, v]) => { try { if (v != null) localStorage.setItem(k, v); } catch {} });
+      return false;
+    }
+  }
+
+  // The Settings card, the same in both sections.
+  const card = () => `<h2 class="section-title">Hospital</h2>
+    <div class="card">
+      <p style="margin-bottom:12px">You’re using the app for <b>${short(current())}</b>.</p>
+      <button class="btn soft" data-act="change-hospital">Change hospital</button>
+    </div>`;
+  // For people set up at two hospitals: which one is showing.
+  const tag = () => (others().some(saved)
+    ? `<p class="center muted small" style="margin:14px 0 0">${short(current())} · <button class="link small" data-act="change-hospital" style="padding:6px 0">Change hospital</button></p>` : '');
+  function sheet() {
+    const here = short(current());
+    const onNow = ((read(OC) || {}).shifts || []).some((s) => !s.end || (new Date(s.end) > new Date() && new Date(s.start) <= new Date()));
+    return others().map((id) => (saved(id)
+      ? `<p style="margin-bottom:12px">You’re already set up for <b>${short(id)}</b>, so you can switch straight over.</p>
+        <p class="muted small" style="margin-bottom:16px">Your ${here} details and records stay saved for when you switch back.</p>
+        ${onNow ? `<p class="note" style="margin-bottom:16px">You’re on call at ${here}. That on-call keeps running, but you’ll need to switch back to log its calls.</p>` : ''}
+        <button type="button" class="btn primary huge" data-act="hospital-switch" data-to="${id}">Switch to ${short(id)}</button>`
+      : `<p class="note" style="margin-bottom:12px"><b>You’ll need to set up again for ${short(id)}</b>, including your employee number there.</p>
+        <p class="muted small" style="margin-bottom:16px">Your ${here} details and records are kept. Once both are set up, you can switch between them without setting up again.</p>
+        ${onNow ? `<p class="note" style="margin-bottom:16px">You’re on call at ${here}. That on-call keeps running, but you’ll need to switch back to log its calls.</p>` : ''}
+        <button type="button" class="btn primary huge" data-act="hospital-switch" data-to="${id}">Set up ${short(id)}</button>`)).join('')
+      + '<button type="button" class="btn outline" data-act="sheet-cancel">Cancel</button>';
+  }
+  const eraseSaved = () => LIST.forEach(([id]) => { try { localStorage.removeItem(SAVED + id); } catch {} });
+
+  window.Hospitals = { LIST, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved };
+})();
