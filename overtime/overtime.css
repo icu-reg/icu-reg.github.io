@@ -280,6 +280,8 @@ main#view, body.welcoming { background: var(--bg); }
 html:has(body.welcoming) { background: var(--bg); }
 .topbar { background: var(--bg); }
 .tabbar { background: var(--card); backdrop-filter: none; -webkit-backdrop-filter: none; }
+/* Labels sit just above the iPhone's home bar, not a full safe area above it. */
+.tabbar { padding-bottom: max(6px, calc(env(safe-area-inset-bottom) - 14px)); }
 
 /* Main menu: an on-call period in progress stands out. */
 .main-choice.oncall-now { background: var(--accent); border-color: var(--accent); }
