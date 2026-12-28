@@ -892,7 +892,7 @@
   const Hospitals = window.Hospitals, WORKPLACES = Hospitals.LIST;
   const SUGGEST_EMAIL = 'zakarydoherty@gmail.com';
   const suggestLink = (hospital = '') => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent(`Overtime Claims app – add ${hospital || 'my hospital'}`)}`
-    + `&body=${encodeURIComponent(`Hi,\n\nPlease add my hospital to the Overtime Claims app.\n\nHospital / health service: ${hospital}\n\nI've attached a blank copy of the recall claim form (and the overtime claim form, if there is one).\n\nPay cycle details\nPay period starts and ends on (e.g. Monday 16 Nov to Sunday 29 Nov):\nClaims are due by:\nClaims are emailed to:\n\nThanks`)}`;
+    + `&body=${encodeURIComponent(`Hi,\n\nPlease add my hospital to the Overtime Claims app.\n\nHospital / health service: ${hospital}\n\n1. Please attach a blank copy of the recall claim form.\n\n2. When were you last paid?\n\n\n3. What is the start and end of each pay cycle? (e.g. Monday 16 Nov to Sunday 29 Nov)\n\n\n4. What email address do you send your claims to?\n\n\nThanks`)}`;
   const feedbackLink = () => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent('Overtime Claims app – feedback')}`
     + `&body=${encodeURIComponent("Hi,\n\nWhat happened, or what would you change?\n\n\nPhone and iOS version (if it's a problem):\n\nThanks")}`;
 
