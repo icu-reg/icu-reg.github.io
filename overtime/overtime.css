@@ -266,11 +266,18 @@ a.btn { text-decoration: none; }
    bar. Pinning the page to all four edges always reaches the bottom. */
 body { position: fixed; top: 0; right: 0; bottom: 0; left: 0; height: auto; width: auto; }
 
-/* iPhone Home Screen apps can still leave a strip below the page (the height of the status bar)
-   that the page itself can't reach. The page's outer background paints that strip, so give it the
-   tab bar's colour and make the tab bar solid: the bar then runs to the bottom edge. */
-html { background: var(--card); }
-body { background: var(--bg); }
+/* Opened from the Home Screen: make the page itself as tall as the screen, so iOS gives it the full height
+   (see screen.js). This only works if the page isn't pinned or clipped, so the body fills the page instead. */
+@media (display-mode: standalone) {
+  html:not(.short-screen) { position: relative; height: auto; min-height: min(100lvh, calc(100% + env(safe-area-inset-top))); }
+  html:not(.short-screen) body { position: absolute; overflow: visible; min-height: 0; }
+}
+
+/* If a strip is still left below the page, it takes the page's background: use the menu's colour. */
+html, body { background: var(--card); }
+main#view, body.welcoming { background: var(--bg); }
+html:has(body.welcoming) { background: var(--bg); }
+.topbar { background: var(--bg); }
 .tabbar { background: var(--card); backdrop-filter: none; -webkit-backdrop-filter: none; }
 
 /* Main menu: an on-call period in progress stands out. */
