@@ -186,6 +186,7 @@
   const SHARE_ICON = '<svg class="inline-ico" viewBox="0 0 24 24" aria-label="Share"><path d="M12 3v12M8 6.5 12 3l4 3.500M6 10.500H5a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8.500a1 1 0 0 0-1-1h-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const standalone = () => window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
   const MORE_ICON = '<svg class="inline-ico" viewBox="0 0 24 24" aria-label="More"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>';
+  const DOWN_ICON = '<svg class="inline-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m8 10.5 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const ADD_ICON = '<svg class="inline-ico" viewBox="0 0 24 24" aria-label="Add to Home Screen"><rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
   let installPrompt = null; // Android / desktop Chrome offer a one-tap install
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; if (!state.settings.onboarded) render(); });
@@ -201,12 +202,13 @@
       steps = `<button class="btn primary huge" data-act="install-app">Install the app</button>`;
     } else if (ios) {
       steps = `<ol class="install-steps">
-          <li><span class="n">1</span><div>Tap ${SHARE_ICON} <b>Share</b> ${otherBrowser ? 'in the address bar at the top' : 'in Safari’s bottom bar'}
-            ${otherBrowser ? '' : `<small>Don’t see it? Tap ${MORE_ICON} first, then <b>Share</b>.</small>`}</div></li>
-          <li><span class="n">2</span><div>Scroll down and tap ${ADD_ICON} <b>Add to Home Screen</b>
-            <small>If it isn’t there, tap <b>View More</b> or <b>Edit Actions</b> at the bottom of the list.</small></div></li>
-          <li><span class="n">3</span><div>Tap <b>Add</b> in the top right corner</div></li>
-          <li><span class="n">4</span><div>Close this page and open <b>Overtime</b> from your Home Screen</div></li>
+          <li><span class="n">1</span><div>${otherBrowser ? `Tap ${SHARE_ICON} <b>Share</b> in the address bar at the top`
+            : `Tap ${MORE_ICON}, then ${SHARE_ICON} <b>Share</b><small>${MORE_ICON} is at the bottom of Safari. If you can already see ${SHARE_ICON}, just tap that.</small>`}</div></li>
+          <li><span class="n">2</span><div>Tap ${DOWN_ICON} <b>View More</b>
+            <small>If you don’t see it, scroll down the list instead.</small></div></li>
+          <li><span class="n">3</span><div>Tap ${ADD_ICON} <b>Add to Home Screen</b></div></li>
+          <li><span class="n">4</span><div>Tap <b>Add</b> in the top right corner</div></li>
+          <li><span class="n">5</span><div>Close this page and open <b>Vic Claims</b> from your Home Screen</div></li>
         </ol>`;
     } else {
       steps = `<p>Open this page on your iPhone in <b>Safari</b>, then tap ${SHARE_ICON} <b>Share</b> → <b>Add to Home Screen</b>.</p>`;
@@ -214,7 +216,7 @@
     return `<div class="welcome install-guide">
       <img src="icons/claims-180.png" alt="" class="welcome-icon">
       <h2>First, add Vic Claims to your Home Screen</h2>
-      <p class="muted">It then opens like a normal app, works without signal, and keeps your details and overtime saved.</p>
+      <p class="muted">It then opens like a normal app, works without signal, and keeps your details, overtime and on-calls saved.</p>
       ${steps}
       <button class="link small" data-act="skip-install-guide">Skip — keep using it in the browser</button>
     </div>`;
@@ -226,12 +228,13 @@
     const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const body = ios
       ? `<ol class="steps">
-          <li>Tap ${SHARE_ICON} <b>Share</b> ${/CriOS|FxiOS|EdgiOS/.test(ua) ? 'at the top right, next to the address' : 'at the bottom of Safari'}</li>
-          <li>Scroll down and tap <b>Add to Home Screen</b></li>
+          <li>${/CriOS|FxiOS|EdgiOS/.test(ua) ? `Tap ${SHARE_ICON} <b>Share</b> at the top right, next to the address` : `Tap ${MORE_ICON} at the bottom of Safari, then ${SHARE_ICON} <b>Share</b>`}</li>
+          <li>Tap ${DOWN_ICON} <b>View More</b></li>
+          <li>Tap ${ADD_ICON} <b>Add to Home Screen</b></li>
           <li>Tap <b>Add</b>, then open it from the new icon</li>
         </ol>`
       : `<p>On an iPhone, open this page in Safari, tap ${SHARE_ICON} <b>Share</b>, then <b>Add to Home Screen</b>.</p>`;
-    return `<div class="card tip"><b class="tip-title">Add Overtime to your Home Screen</b>${body}
+    return `<div class="card tip"><b class="tip-title">Add Vic Claims to your Home Screen</b>${body}
       <button class="link small" data-act="hide-install" style="padding:8px 0 0">Not now</button></div>`;
   }
   function qrSvg(text) {
@@ -983,7 +986,7 @@
       return `<div class="welcome">
         <img src="icons/claims-180.png" alt="" class="welcome-icon">
         <h2>Vic Claims</h2>
-        <p class="muted">This app aims to make the claiming of overtime as quick and easy as possible.</p>
+        <p class="muted">This app aims to make claiming overtime and on call as quick and easy as possible.</p>
         ${dots}
         <h3 class="welcome-q">Where do you work?</h3>
         <div class="choices">${WORKPLACES.map(([id, name]) => `<button class="choice" data-act="pick-workplace" data-workplace="${id}"><b>${esc(name)}</b>${st.workplace === id ? '<span>✓</span>' : ''}</button>`).join('')}</div>
@@ -1406,7 +1409,7 @@
         if (hasOt) state = { settings: { ...(data.settings || {}), onboarded: true }, entries: data.entries };
         if (hasOc) saveOnCallData({ settings: { ...(oc.settings || {}), onboarded: true }, shifts: oc.shifts, calls: oc.calls });
         save(); wiz = null; render(); toast('Backup restored');
-      } catch { toast('That file is not an Overtime backup'); }
+      } catch { toast('That file is not a Vic Claims backup'); }
     };
     reader.readAsText(file);
   }
@@ -1655,7 +1658,7 @@
     'sheet-cancel'() { closeSheet(); },
     'hide-install'() { state.settings.hideInstall = true; save(); render(); },
     'skip-install-guide'() {
-      if (!confirm('Your details and overtime are kept in this browser only. If you add the app to your Home Screen later, you will need to set it up again. Continue in the browser?')) return;
+      if (!confirm('Your details and claims are kept in this browser only. If you add the app to your Home Screen later, you will need to set it up again. Continue in the browser?')) return;
       state.settings.skipInstallGuide = true; state.settings.hideInstall = true; save(); render();
     },
     async 'install-app'() {
@@ -1665,7 +1668,7 @@
       installPrompt = null; render();
     },
     async 'share-app'() {
-      const data = { title: 'Vic Claims', text: 'Vic Claims — log unrostered overtime and email the claim form in seconds. Open in Safari, then Share → Add to Home Screen.', url: APP_URL };
+      const data = { title: 'Vic Claims', text: 'Vic Claims — log overtime and on-call recalls and make the claim forms. Open in Safari, then Share → Add to Home Screen.', url: APP_URL };
       if (navigator.share) { try { await navigator.share(data); return; } catch (e) { if (e.name === 'AbortError') return; } }
       toast(copyText(APP_URL) ? 'Link copied' : APP_URL);
     },
