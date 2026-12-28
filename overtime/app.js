@@ -880,8 +880,8 @@
       ${sel('multiplier', 'Overtime rate for remote recall', [['1.5', 'Time and a half (1.5×)'], ['2', 'Double time (2×)']])}
       <label class="field"><span>Your own hourly rate for on call (optional, overrides level)</span>
         <input data-oncall="customRate" value="${esc(st.customRate)}" autocomplete="off" inputmode="decimal" placeholder="e.g. 63.33"></label>
-      ${isGrampians() ? '' : `${sel('cylinders', 'Car (for travel claims)', [['', 'Not set'], ['4', '4 cylinder'], ['6', '6 cylinder']])}
-      ${sel('engine', 'Car engine size (for the km allowance)', [['small', 'Engine under 3800cc — $0.95/km'], ['large', 'Engine 3800cc and over — $1.16/km']])}`}`;
+      ${isGrampians() ? '' : sel('cylinders', 'Car (for travel claims)', [['', 'Not set'], ['4', '4 cylinder'], ['6', '6 cylinder']])}
+      ${sel('engine', 'Car engine size (for the km allowance)', [['small', 'Engine under 3800cc — $0.95/km'], ['large', 'Engine 3800cc and over — $1.16/km']])}`;
   }
 
   function meView() {
@@ -1264,7 +1264,8 @@
     const subject = `${isGrampians() ? kind[0].toUpperCase() + kind.slice(1) : 'Unrostered overtime'} claim – ${who || 'Doctor'} – ${dates}`;
     // Gmail on iPhone joins these lines into one: "Hello MWU - please see the attached overtime form, Many thanks, Name"
     // Gmail joins the lines: "Hello MWU - please see the attached overtime form. Reason for late submission: … Many thanks, Name"
-    const body = isGrampians() ? `Hello - please see the attached ${kind} claim form,\n\nMany thanks,\n${who}` : lateReason
+    const body = isGrampians()
+      ? `Hello - please see the attached ${kind} claim form${travelText(shifts) ? `.\n\n${travelText(shifts)}\n\n` : ',\n\n'}Many thanks,\n${who}` : lateReason
       ? `Hello MWU - please see the attached overtime form.\n\nReason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.\n\nMany thanks,\n${who}`
       : `Hello MWU - please see the attached overtime form,\n\nMany thanks,\n${who}`;
     const filename = `${subject.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
@@ -1285,6 +1286,12 @@
   function callsOf(shifts) {
     const d = onCallData(), ids = new Set(shifts.map((s) => s.id)), paid = Hospitals.paidInfo(d.calls);
     return d.calls.filter((c) => ids.has(c.shiftId) && (c.type === 'recall' || d.settings.include === 'all' || paid.get(c.id).paid));
+  }
+  // The form has no box for travel, so the distance driven for each recall is written in the email.
+  function travelText(shifts) {
+    const trips = callsOf(shifts).filter((c) => c.type === 'recall' && (Number(c.kmTo) || Number(c.kmFrom))).sort((a, b) => a.time.localeCompare(b.time))
+      .map((c) => `${new Date(c.time).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })} – ${[Number(c.kmTo) ? `${c.kmTo} km there` : '', Number(c.kmFrom) ? `${c.kmFrom} km back` : ''].filter(Boolean).join(' and ')}`);
+    return trips.length ? `Travel for physical recall${trips.length === 1 ? '' : 's'}: ${trips.join('; ')}.` : '';
   }
   function grampiansRow(e) {
     const why = reasonNames(e), t = e.teaching || 'Teaching';

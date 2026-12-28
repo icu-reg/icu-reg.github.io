@@ -813,8 +813,8 @@
         <div class="two">
           <label class="mini"><small>Left home</small><input type="time" name="leftHome" value="${esc(c.leftHome || '')}" aria-label="Time you left home"></label>
           <label class="mini"><small>Got back home</small><input type="time" name="backHome" value="${esc(c.backHome || '')}" aria-label="Time you got back home"></label>
-          ${isGrampians() ? '' : `<label class="mini"><small>Km to work</small><input name="kmTo" value="${esc(kmTo)}" inputmode="decimal" placeholder="km" aria-label="Distance to work in km"></label>
-          <label class="mini"><small>Km back home</small><input name="kmFrom" value="${esc(kmFrom)}" inputmode="decimal" placeholder="km" aria-label="Distance back home in km"></label>`}
+          <label class="mini"><small>Km to work</small><input name="kmTo" value="${esc(kmTo)}" inputmode="decimal" placeholder="km" aria-label="Distance to work in km"></label>
+          <label class="mini"><small>Km back home</small><input name="kmFrom" value="${esc(kmFrom)}" inputmode="decimal" placeholder="km" aria-label="Distance back home in km"></label>
         </div>
         <p class="muted small" id="travel-note" style="margin:6px 4px 0"></p>
       </div>
@@ -868,9 +868,6 @@
   let cw = null;
   const CW_FROM = ['Ward', 'ED', 'ICU', 'Switch', 'External hospital'];
   const CW_STEPS = { phone: ['type', 'time', 'dur', 'from', 'urn'], recall: ['type', 'left', 'back', 'km', 'from', 'urn'] };
-  // The Grampians form has nowhere to claim travel, so the distance isn't asked.
-  const cwStepsFor = (type) => CW_STEPS[type || 'phone'].filter((s) => s !== 'km' || !isGrampians());
-  const cwAfterBack = () => cwGo(isGrampians() ? 'from' : 'km');
   const t12 = (hhmm) => {
     if (!/^\d\d:\d\d$/.test(hhmm || '')) return '';
     const [h, m] = hhmm.split(':').map(Number);
@@ -911,7 +908,7 @@
     return bits.join(' · ');
   }
   function callWizView() {
-    const steps = cwStepsFor(cw.type);
+    const steps = CW_STEPS[cw.type || 'phone'];
     const pos = cw.step === 'hospital' ? steps.indexOf('from') : steps.indexOf(cw.step);
     const head = (q) => `<div class="wiz-head">
         <button class="link" data-act="cw-back">‹ ${cw.step === 'type' ? 'Cancel' : 'Back'}</button>
@@ -992,6 +989,7 @@
           <label class="field"><span>Km back home</span><input class="big-input" data-cw="kmFrom" value="${esc(cw.kmFrom)}" inputmode="decimal" placeholder="km"></label>
         </div>
         <p class="center muted small" id="cw-km-note">${km ? `${km} km × ${money(rate)} = ${money(km * rate)} car allowance` : 'Used for the car allowance.'}</p>
+        ${isGrampians() ? '<p class="center muted small" style="margin-top:6px">The form has no box for travel, so this goes in your email.</p>' : ''}
         ${next('cw-km-next')}`;
     }
     if (cw.step === 'from') {
@@ -1090,7 +1088,7 @@
       }
       // Compared as real times: left on another day, "Now" would otherwise look like a short trip.
       if (at - cwLeftAt() > 16 * 36e5) { typeIt('You left over 16 hours ago — enter when you got back'); return; }
-      cw.backHome = toHM(at); cw.manualHome = ''; cwAfterBack();
+      cw.backHome = toHM(at); cw.manualHome = ''; cwGo('km');
     },
     'cw-manual-home'() { cw.manualHome = cw.step; render(); },
     'cw-home-next'() {
@@ -1101,7 +1099,7 @@
       }
       if (!cw.backHome) { toast('Enter when you got back'); return; }
       if (spanMins(cw.leftHome, cw.backHome) > 16 * 60) { toast('Over 16 hours — check the times'); return; }
-      cwAfterBack();
+      cwGo('km');
     },
     'cw-km-next'() { cwGo('from'); },
     'cw-from'(el) {
