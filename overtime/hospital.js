@@ -16,6 +16,14 @@
     'Peter MacCallum Cancer Institute', 'Portland District Health', 'Royal Children’s Hospital', 'Royal Victorian Eye and Ear Hospital',
     'Royal Women’s Hospital', 'South West Healthcare', 'St Vincent’s Hospital Melbourne', 'Swan Hill District Health',
     'West Gippsland Healthcare Group', 'Western District Health Service', 'Western Health'];
+  const DISCLAIMER = 'Pay amounts are estimates. Please check your claims before submitting.';
+  // Victorian public holidays (Business Victoria), 2026-2027.
+  const PUBLIC_HOLIDAYS = new Set([
+    '2026-01-01', '2026-01-26', '2026-03-09', '2026-04-03', '2026-04-04', '2026-04-05', '2026-04-06', '2026-04-25',
+    '2026-06-08', '2026-09-25', '2026-11-03', '2026-12-25', '2026-12-26', '2026-12-28',
+    '2027-01-01', '2027-01-26', '2027-03-08', '2027-03-26', '2027-03-27', '2027-03-28', '2027-03-29', '2027-04-25',
+    '2027-06-14', '2027-09-24', '2027-11-02', '2027-12-25', '2027-12-26', '2027-12-27', '2027-12-28',
+  ]);
   const SHORT = { alfred: 'Alfred', monash: 'Monash Health' };
   const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const settings = () => (read(OT) || {}).settings || {};
@@ -95,5 +103,19 @@
   }
   const eraseSaved = () => LIST.forEach(([id]) => { try { localStorage.removeItem(SAVED + id); } catch {} });
 
-  window.Hospitals = { LIST, PENDING, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved, eraseEverything, newRequest };
+  // Patient URNs and initials are only needed for the claim form: cleared 4 weeks after the claim is sent, for every
+  // hospital on this phone. Everything else about the call stays. Claims not sent yet keep theirs.
+  function clearOldPatients(oc) {
+    const old = new Set(((oc && oc.shifts) || []).filter((s) => s.sentAt && Date.now() - new Date(s.sentAt) > 28 * 864e5).map((s) => s.id));
+    const calls = ((oc && oc.calls) || []).filter((c) => old.has(c.shiftId) && (c.urn || c.patient));
+    calls.forEach((c) => { c.urn = ''; c.patient = ''; c.cleared = true; });
+    return calls.length > 0;
+  }
+  try {
+    const oc = read(OC);
+    if (clearOldPatients(oc)) localStorage.setItem(OC, JSON.stringify(oc));
+    LIST.forEach(([id]) => { const kept = read(SAVED + id); if (kept && clearOldPatients(kept.oncall)) localStorage.setItem(SAVED + id, JSON.stringify(kept)); });
+  } catch {}
+
+  window.Hospitals = { DISCLAIMER, PUBLIC_HOLIDAYS, LIST, PENDING, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved, eraseEverything, newRequest };
 })();

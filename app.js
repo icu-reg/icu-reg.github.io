@@ -122,6 +122,22 @@
     const end = isOver(s) ? new Date(s.end) : new Date();
     return Math.max(1, Math.ceil((end - new Date(s.start)) / (24 * HOUR) - 1e-9));
   }
+  // How many of an on-call's 24-hour blocks touch a public holiday: each of those gets the higher allowance.
+  // The tick box in Edit times overrides it: ticked when no holiday was found = every day, unticked = none.
+  function autoHolidayDays(s) {
+    const list = window.Hospitals.PUBLIC_HOLIDAYS;
+    const start = new Date(s.start).getTime(), end = Math.max(start + 1, isOver(s) ? new Date(s.end).getTime() : Date.now());
+    let n = 0;
+    for (let a = start; a < end; a += 24 * HOUR) {
+      if (list.has(toDateInput(new Date(a))) || list.has(toDateInput(new Date(Math.min(a + 24 * HOUR, end) - 1)))) n += 1;
+    }
+    return n;
+  }
+  function holidayDays(s) {
+    const days = allowancePeriods(s), auto = autoHolidayDays(s);
+    if (s.ph === false) return 0;
+    return Math.min(days, (s.ph || s.publicHoliday) && !auto ? days : auto);
+  }
   function hourlyRate() {
     const st = state.settings;
     const custom = parseFloat(st.customRate);
@@ -147,14 +163,14 @@
       km += (Number(c.kmTo) || 0) + (Number(c.kmFrom) || 0);
     });
     const kmRate = KM_RATES[state.settings.engine] || KM_RATES.small;
-    // Allowance: 2.5% of the weekly rate per on-call period (3.5% on a public holiday).
+    // Allowance: 2.5% of the weekly rate per day on call, 3.5% for a day that touches a public holiday.
     const periods = shift ? allowancePeriods(shift) : 0;
-    const allowEach = rate * WEEK_HOURS * (shift && shift.publicHoliday ? 0.035 : 0.025);
+    const phDays = shift ? holidayDays(shift) : 0, allowEach = rate * WEEK_HOURS * 0.025, allowHoliday = rate * WEEK_HOURS * 0.035;
     const cents = (n) => Math.round(n * 100) / 100;
-    const remotePay = cents(remoteHours * rate * mult), physPay = cents(physUnits * rate), allowance = cents(periods * allowEach);
+    const remotePay = cents(remoteHours * rate * mult), physPay = cents(physUnits * rate), allowance = cents((periods - phDays) * allowEach + phDays * allowHoliday);
     const carPay = cents(km * kmRate);
     return { paid: paidCalls.length, unpaid: remote.length - paidCalls.length, physical: physical.length,
-      remoteHours, physHours, rate, mult, periods, allowEach, remotePay, physPay, allowance, km, kmRate, carPay,
+      remoteHours, physHours, rate, mult, periods, phDays, allowEach, allowHoliday, remotePay, physPay, allowance, km, kmRate, carPay,
       total: remotePay + physPay + allowance + carPay };
   }
   // Minutes between two "HH:MM" times; a later time that looks earlier is after midnight.
@@ -238,7 +254,7 @@
     return `<button class="row" data-act="edit-call" data-id="${esc(c.id)}">
       <span class="time">${fmtTime(c.time)}</span>
       <span class="body">
-        <span class="line1">${esc([c.urn ? 'URN ' + c.urn : '', c.patient].filter(Boolean).join(' · ') || 'No patient details')}${
+        <span class="line1">${esc([c.urn ? 'URN ' + c.urn : '', c.patient].filter(Boolean).join(' · ') || (c.cleared ? 'Patient details cleared' : 'No patient details'))}${
           c.type === 'recall' ? '<span class="badge recall">Went in</span>' : (paidCache.has(c.id) ? '<span class="badge">Paid</span>' : '<span class="badge none">No pay</span>')}</span>
         <span class="line2">${esc(meta)}${dur}</span>
       </span>
@@ -312,13 +328,13 @@
     return `<p class="muted" style="margin:0 4px 14px">Look for these amounts on your payslip, then mark each claim as paid.</p>
       ${waiting ? `<button class="btn soft" data-act="send-unsent" style="margin-bottom:16px">Create recall claim form · ${waiting} on-call${waiting === 1 ? '' : 's'} not sent</button>` : ''}
       ${claims.length ? claims.map((c) => {
-        const t = { remotePay: 0, remoteHours: 0, physPay: 0, physHours: 0, carPay: 0, km: 0, allowance: 0, periods: 0, total: 0 };
+        const t = { remotePay: 0, remoteHours: 0, physPay: 0, physHours: 0, carPay: 0, km: 0, allowance: 0, periods: 0, phDays: 0, total: 0 };
         c.shifts.forEach((s) => { const p = payFor(shiftCalls(s.id), s); Object.keys(t).forEach((k) => { t[k] += p[k]; }); });
         const late = unpaidTooLong(c);
         return `<section class="card">
           <p class="muted small">Sent ${esc(fmtDate(c.sentAt))}</p>
           ${c.shifts.map((s) => `<p style="font-weight:600;margin:2px 0">${esc(shiftRange(s))}</p>`).join('')}
-          ${rate ? `<div style="margin-top:8px">${line('Remote recall', h(t.remoteHours), t.remotePay)}${line('Went in', h(t.physHours), t.physPay)}${line('Car', `${t.km} km`, t.carPay)}${line('On-call allowance', `${t.periods} day${t.periods === 1 ? '' : 's'}`, t.allowance)}${line('Total', 'Estimate before tax', t.total)}</div>`
+          ${rate ? `<div style="margin-top:8px">${line('Remote recall', h(t.remoteHours), t.remotePay)}${line('Went in', h(t.physHours), t.physPay)}${line('Car', `${t.km} km`, t.carPay)}${line('On-call allowance', `${t.periods} day${t.periods === 1 ? '' : 's'}${t.phDays ? `, ${t.phDays === t.periods ? '' : `${t.phDays} `}public holiday` : ''}`, t.allowance)}${line('Total', 'Estimate before tax', t.total)}</div>`
             : '<p class="small muted" style="margin-top:8px">Add your year level in Settings to see the amount to look for.</p>'}
           <div class="paid-box ${c.paidAt ? 'paid' : late ? 'overdue' : ''}">
             <span>${c.paidAt ? `✓ Paid · marked ${esc(fmtDate(c.paidAt))}` : late ? 'Not marked as paid after 3 weeks' : 'Waiting for payment'}</span>
@@ -482,7 +498,8 @@
       ${line('Remote recalls', `${p.paid} paid × min 1 h = ${hrs(p.remoteHours)} h × ${p.mult}${p.unpaid ? ` · ${p.unpaid} not paid` : ''}`, p.remotePay)}
       ${p.physical ? line('Physical recalls', `${p.physical} × min 3 h, home to home = ${hrs(Math.round(p.physHours * 100) / 100)} h · first 2 h at 1.5, then 2`, p.physPay) : ''}
       ${p.km ? line('Car allowance', `${p.km} km × ${money(p.kmRate)}`, p.carPay) : ''}
-      ${line('On-call allowance', `${p.periods} day${p.periods === 1 ? '' : 's'} × ${money(p.allowEach)}${shift.publicHoliday ? ' (public holiday)' : ''}`, p.allowance)}
+      ${line('On-call allowance', [p.periods - p.phDays ? `${p.periods - p.phDays} day${p.periods - p.phDays === 1 ? '' : 's'} × ${money(p.allowEach)}` : '',
+        p.phDays ? `${p.phDays} public holiday × ${money(p.allowHoliday)}` : ''].filter(Boolean).join(' + ') || '0 days', p.allowance)}
       <p class="muted small" style="margin-top:10px">${who}, ${money(p.rate)}/h (base rate + 6% MOU). Physical recalls count travel time.</p>
     </section>`;
   }
@@ -523,13 +540,14 @@
       <h2 class="section-title">Backup</h2>
       <div class="card">
         ${window.Hospitals.others().some(window.Hospitals.saved) ? `<p class="small muted" style="margin-bottom:12px">This covers ${window.Hospitals.short(window.Hospitals.current())} only. Change hospital to back up the other one.</p>` : ''}
-        <p class="small muted" style="margin-bottom:12px">The file includes patient URNs, so keep it somewhere safe. Your name, signature and claim details are stored only on this phone.</p>
+        <p class="small muted" style="margin-bottom:12px">The file includes patient URNs, so keep it somewhere safe. Patient URNs and initials are cleared from this phone 4 weeks after you send the claim. Your name, signature and claim details are stored only on this phone.</p>
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
       </div>
       <button class="btn danger" data-act="wipe">Erase all data on this phone</button>
-      <p class="muted small center" style="margin-top:18px">Contains patient identifiers — keep this phone passcode-locked.</p>`;
+      <p class="muted small center" style="margin-top:18px">Contains patient identifiers — keep this phone passcode-locked.</p>
+      <p class="muted small center" style="margin-top:10px">${window.Hospitals.DISCLAIMER}</p>`;
     }
     return `<p class="muted small" style="margin:0 4px 14px">These details are printed on the recall claim form.</p>
       ${f('name', 'Full name', 'autocapitalize="words"')}
@@ -656,7 +674,6 @@
       const f = (key, label, extra = '') => `<label class="field"><span>${label}</span>
         <input data-setting="${key}" value="${esc(st[key])}" autocomplete="off" ${extra}></label>`;
       return `<div class="welcome">
-        ${EMBED ? '' : '<img src="icons/icon-180.png" alt="" class="welcome-icon">'}
         <h2>Welcome to On-Call Log</h2>
         <p class="muted">A minute of setup, then your claim forms fill themselves in. Everything stays on this phone.</p>
         ${dots}
@@ -1176,6 +1193,7 @@
   }
 
   function shiftForm(shift) {
+    const wasHoliday = holidayDays(shift) > 0;
     const html = `
       <label class="field"><span>On-call started</span>
         <input type="datetime-local" name="start" value="${toInput(shift.start)}" required></label>
@@ -1183,7 +1201,7 @@
         <input type="datetime-local" name="end" value="${shift.end ? toInput(shift.end) : ''}"></label>
       <label class="field"><span>On-call allowances (blank = 1 per day on call)</span>
         <input name="allowancePeriods" value="${esc(shift.allowancePeriods ?? '')}" inputmode="numeric" pattern="[0-9]*" placeholder="${allowancePeriods({ ...shift, allowancePeriods: '' })}"></label>
-      <label class="check"><input type="checkbox" name="publicHoliday" ${shift.publicHoliday ? 'checked' : ''}><span>Public holiday on-call (higher allowance)</span></label>`;
+      <label class="check"><input type="checkbox" name="publicHoliday" ${wasHoliday ? 'checked' : ''}><span>Public holiday (higher allowance). Ticked automatically for Victorian public holidays.</span></label>`;
     openSheet('Edit times', html, (d) => {
       const start = fromInput(d.start);
       const end = d.end ? fromInput(d.end) : null;
@@ -1194,7 +1212,8 @@
       }
       shift.start = start; shift.end = end;
       shift.allowancePeriods = d.allowancePeriods.trim();
-      shift.publicHoliday = d.publicHoliday === 'on';
+      // Left alone, it keeps following the dates.
+      if ((d.publicHoliday === 'on') !== wasHoliday) { shift.ph = d.publicHoliday === 'on'; delete shift.publicHoliday; }
       save();
     });
   }
@@ -1506,7 +1525,8 @@
       <div class="choices" style="margin-top:14px">
         <button type="button" class="choice home-choice" data-act="send-view" data-view="email"><b>${isMonash() ? 'Email the form' : 'Email direct to MWU'}</b></button>
         <button type="button" class="choice home-choice save-later" data-act="save-recall"><b>Save form to send later</b></button>
-      </div>`;
+      </div>
+      <p class="muted small center" style="margin-top:14px">${window.Hospitals.DISCLAIMER}</p>`;
   }
 
   function askIfRecallSent(saved = false) {

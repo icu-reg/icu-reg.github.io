@@ -102,14 +102,8 @@
     const rate = hourlyRate();
     return { first, rest, paidHours: (first * 1.5 + rest * 2) / 60, amount: Math.round(rate * (first * 1.5 + rest * 2) / 60 * 100) / 100 };
   }
-  // Victorian public holidays (Business Victoria), 2026-2027. Any day can be ticked or unticked as a
-  // public holiday when editing an entry, so this list only sets the default.
-  const PUBLIC_HOLIDAYS = new Set([
-    '2026-01-01', '2026-01-26', '2026-03-09', '2026-04-03', '2026-04-04', '2026-04-05', '2026-04-06', '2026-04-25',
-    '2026-06-08', '2026-09-25', '2026-11-03', '2026-12-25', '2026-12-26', '2026-12-28',
-    '2027-01-01', '2027-01-26', '2027-03-08', '2027-03-26', '2027-03-27', '2027-03-28', '2027-03-29', '2027-04-25',
-    '2027-06-14', '2027-09-24', '2027-11-02', '2027-12-25', '2027-12-26', '2027-12-27', '2027-12-28',
-  ]);
+  // Any day can be ticked or unticked as a public holiday when editing an entry, so the list only sets the default.
+  const PUBLIC_HOLIDAYS = window.Hospitals.PUBLIC_HOLIDAYS;
   const isPublicHoliday = (e) => (typeof e.ph === 'boolean' ? e.ph : PUBLIC_HOLIDAYS.has(e.date));
   const isSunday = (e) => !!e.date && parseDate(e.date).getDay() === 0;
   // Pay for one entry. Overtime: weekdays and Saturdays 150% for the first 2 hours then 200%;
@@ -906,12 +900,13 @@
       ${window.CONTACT.feedbackCard()}
       <h2 class="section-title">Backup</h2>
       <div class="card">
-        <p class="small muted" style="margin-bottom:12px">${isRegistrar() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Your name, signature and claim details are stored only on this phone.</p>
+        <p class="small muted" style="margin-bottom:12px">${isRegistrar() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. Patient URNs and initials are cleared from this phone 4 weeks after you send the claim. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Your name, signature and claim details are stored only on this phone.</p>
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
       </div>
-      <button class="btn danger" data-act="wipe">Erase all data on this phone</button>`;
+      <button class="btn danger" data-act="wipe">Erase all data on this phone</button>
+      <p class="muted small center" style="margin-top:18px">${window.Hospitals.DISCLAIMER}</p>`;
   }
 
   // ---------- first-run setup ----------
@@ -1332,7 +1327,8 @@
         <button type="button" class="choice home-choice" data-act="send-view" data-view="email" ${wait}><b>Email direct to MWU</b></button>
         <button type="button" class="choice home-choice save-later" data-act="save-pdf" id="save-pdf-btn" ${wait}><b>Save form to send later</b></button>
       </div>
-      ${ready ? '' : `<p class="muted small center" style="margin-top:12px">${p.failed ? 'Could not build the form. Check your signal, then close and try again.' : 'Preparing your form…'}</p>`}`;
+      ${ready ? '' : `<p class="muted small center" style="margin-top:12px">${p.failed ? 'Could not build the form. Check your signal, then close and try again.' : 'Preparing your form…'}</p>`}
+      <p class="muted small center" style="margin-top:14px">${window.Hospitals.DISCLAIMER}</p>`;
   }
 
   function askIfSent(saved = false) {
