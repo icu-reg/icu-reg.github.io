@@ -293,6 +293,7 @@ body { background: var(--bg); }
 @media (prefers-reduced-motion: reduce) { .newyear-card { animation: none; } }
 .big-time.small-dt { font-size: 22px; }
 .main-choice.oncall-now span { color: #fff; opacity: .9; }
-/* Setup: hospitals not set up yet. Long names wrap instead of being cut off. */
-.welcome .row .line1[class~="muted"] { white-space: normal; font-weight: 500; }
-.welcome .note .link { display: inline; padding: 0; font: inherit; font-weight: 700; color: inherit; text-decoration: underline; text-align: left; }
+/* Setup: "Add my hospital". Long names wrap instead of being cut off. */
+.welcome .row .line1 { white-space: normal; }
+.welcome .send-steps .addr { user-select: all; -webkit-user-select: all; }
+.welcome .wiz-head .link { width: auto; margin: 0; padding-left: 0; }

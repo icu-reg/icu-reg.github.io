@@ -891,8 +891,53 @@
   // The hospitals, and switching between them, are in hospital.js.
   const Hospitals = window.Hospitals, WORKPLACES = Hospitals.LIST;
   const SUGGEST_EMAIL = 'zakarydoherty@gmail.com';
-  const suggestLink = (hospital = '') => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent(`Overtime Claims app – add ${hospital || 'my hospital'}`)}`
-    + `&body=${encodeURIComponent(`Hi,\n\nPlease add my hospital to the Overtime Claims app.\n\nHospital / health service: ${hospital}\n\n1. Please attach a blank copy of the recall claim form.\n\n2. When were you last paid?\n\n\n3. What is the start and end of each pay cycle? (e.g. Monday 16 Nov to Sunday 29 Nov)\n\n\n4. What email address do you send your claims to?\n\n\nThanks`)}`;
+  // Asking for a hospital that isn't set up yet: a few questions, then an email with the answers written out.
+  // The answers are kept in settings.addHospital, so coming back from the email app returns to the same step.
+  const longDay = (s) => parseDate(s).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  // The address is left out on purpose: people copy it in the step before and paste it into "To".
+  const addHospitalLink = (a) => `mailto:?subject=${encodeURIComponent(`Overtime Claims app – add ${a.hospital}`)}`
+    + `&body=${encodeURIComponent(`Hi,\n\nPlease add my hospital to the Overtime Claims app. A PDF of our claim form is attached.\n\nHospital: ${a.hospital}\nClaims are emailed to: ${a.claimsTo}\nLast paid: ${longDay(a.lastPaid)}\nPay cycle: ${a.from ? `${longDay(a.from)} to ${longDay(a.to)}` : 'not sure'}\n\nThanks`)}`;
+  function addHospitalView(a) {
+    const head = (q) => `<div class="wiz-head"><button class="link" data-act="ah-back">‹ Back</button>
+      <div class="dots" aria-hidden="true">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= a.step ? 'on' : ''}"></i>`).join('')}</div></div><h2>${q}</h2>`;
+    const next = '<button class="btn primary huge" data-act="ah-next">Continue</button>';
+    if (a.step === 1) {
+      const row = (name, label = name) => `<button class="row" data-act="ah-pick" data-hospital="${esc(name)}">
+        <span class="body"><span class="line1">${esc(label)}</span></span><span class="chev" aria-hidden="true">${name && a.hospital === name ? '✓' : '›'}</span></button>`;
+      return `<div class="welcome">${head('Which hospital do you work at?')}
+        <p class="muted">Scroll to find yours, then tap it.</p>
+        <div class="list">${Hospitals.PENDING.map((n) => row(n)).join('')}${row('', 'My hospital isn’t listed')}</div></div>`;
+    }
+    if (a.step === 2) {
+      return `<div class="welcome">${head('What email address do you usually send your claims to?')}
+        <label class="field"><span>Claims email address</span>
+          <input id="ah-to" type="email" inputmode="email" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(a.claimsTo)}"></label>${next}</div>`;
+    }
+    if (a.step === 3) {
+      return `<div class="welcome">${head('When were you last paid?')}
+        <label class="field"><span>Date of your last pay</span>
+          <input id="ah-paid" type="date" max="${isoDate(new Date())}" value="${esc(a.lastPaid)}"></label>${next}</div>`;
+    }
+    if (a.step === 4) {
+      return `<div class="welcome">${head('When does a pay cycle start and end?')}
+        <p class="muted">Optional. Any recent pay cycle is fine. It’s usually shown on your payslip.</p>
+        <label class="field"><span>First day of the pay cycle</span><input id="ah-from" type="date" value="${esc(a.from)}"></label>
+        <label class="field"><span>Last day of the pay cycle</span><input id="ah-until" type="date" value="${esc(a.to)}"></label>
+        ${next}<button class="btn outline" data-act="ah-skip">Skip</button></div>`;
+    }
+    return `<div class="welcome">${head('Send it by email')}
+      <p class="muted">Your answers are already written in the email.</p>
+      <ol class="send-steps">
+        <li class="addr-step"><span class="n">1</span><div><b>Copy this address</b></div><button class="btn soft" data-act="ah-copy">Copy</button>
+          <span class="addr">${esc(SUGGEST_EMAIL)}</span></li>
+        <li><span class="n">2</span><div><b>Open your email</b></div><a class="btn soft" data-act="ah-open" href="${esc(addHospitalLink(a))}" style="text-decoration:none">Open</a></li>
+        <li><span class="n">3</span><div><b>Paste the address into “To”</b></div></li>
+        <li><span class="n">4</span><div><b>Attach a PDF of your claim form</b></div></li>
+        <li><span class="n">5</span><div><b>Send</b></div></li>
+      </ol>
+      <p class="note" style="margin-bottom:16px">⚠️ <b>Don’t forget the PDF.</b> You must attach your hospital’s claim form, or it can’t be added.</p>
+      <button class="btn outline" data-act="ah-done">Done</button></div>`;
+  }
   const feedbackLink = () => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent('Overtime Claims app – feedback')}`
     + `&body=${encodeURIComponent("Hi,\n\nWhat happened, or what would you change?\n\n\nPhone and iOS version (if it's a problem):\n\nThanks")}`;
 
@@ -904,6 +949,7 @@
     const first = firstHospital();
     const dots = `<div class="dots" aria-hidden="true">${[0, 1, 2, 3].map((i) => `<i class="${i === welcomeStep ? 'on' : ''}"></i>`).join('')}</div>`;
     const back = welcomeStep ? '<button class="link" data-act="welcome-back">‹ Back</button>' : '';
+    if (welcomeStep === 0 && st.addHospital) return addHospitalView(st.addHospital);
     if (welcomeStep === 0) {
       return `<div class="welcome">
         <img src="icons/clock-180.png" alt="" class="welcome-icon">
@@ -912,10 +958,8 @@
         ${dots}
         <h3 class="welcome-q">Where do you work?</h3>
         <div class="choices">${WORKPLACES.map(([id, name]) => `<button class="choice" data-act="pick-workplace" data-workplace="${id}"><b>${esc(name)}</b>${st.workplace === id ? '<span>✓</span>' : ''}</button>`).join('')}</div>
-        <h3 class="section-title" style="margin-top:28px">Not available yet</h3>
-        <p class="note" style="margin-bottom:12px">If your hospital is below, or not on the list, please email a copy of its recall claim form and pay cycle details so it can be added. <button class="link" data-act="add-hospital" data-hospital="">Add my hospital</button></p>
-        <div class="list">${Hospitals.PENDING.map((name) => `<button class="row" data-act="add-hospital" data-hospital="${esc(name)}">
-          <span class="body"><span class="line1 muted">${esc(name)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join('')}</div>
+        <h3 class="section-title" style="margin-top:28px">Work somewhere else?</h3>
+        <button class="btn soft" data-act="add-hospital">Add my hospital</button>
       </div>`;
     }
     if (welcomeStep === 1) {
@@ -1597,21 +1641,56 @@
     },
     'welcome-back'() { welcomeStep = Math.max(0, welcomeStep - 1); render(); scrollTop(); },
     'pick-level'(el) { state.settings.level = el.dataset.level; save(); welcomeStep = 3; render(); scrollTop(); },
-    // A hospital that isn't set up yet: say what can be added before the email opens.
-    'add-hospital'(el) {
+    // A hospital that isn't set up yet (see addHospitalView).
+    'add-hospital'() { state.settings.addHospital = { step: 1, hospital: '', claimsTo: '', lastPaid: '', from: '', to: '' }; save(); render(); scrollTop(); },
+    'ah-pick'(el) {
       const name = el.dataset.hospital;
-      openSheet('Add your hospital', `${name ? `<p style="margin-bottom:12px"><b>${esc(name)}</b> isn’t available yet.</p>` : ''}
+      openSheet('Confirm your hospital', `${name
+        ? `<p style="margin-bottom:12px;font-size:20px"><b>${esc(name)}</b></p>`
+        : `<label class="field"><span>Name of your hospital</span><input id="ah-other" autocomplete="off" autocapitalize="words" value="${esc(Hospitals.PENDING.includes(state.settings.addHospital.hospital) ? '' : state.settings.addHospital.hospital)}"></label>`}
         <p class="note" style="margin-bottom:12px"><b>Please note:</b> we can only add your hospital if claiming there means filling out a form by hand.</p>
         <p class="muted small" style="margin-bottom:16px">If you claim through an online survey (such as Microsoft Teams), or your hospital’s own app or website, we’re unable to add it.</p>
-        <p style="margin-bottom:12px">If you do fill out a form, please email us a blank copy. The email also asks when you were last paid, your pay cycle and where you send your claims.</p>
-        <a class="btn primary huge" href="${esc(suggestLink(name))}" style="text-decoration:none">We use a form – email it</a>
+        <button type="button" class="btn primary huge" data-act="ah-confirm" data-hospital="${esc(name)}">Yes, we fill out a form</button>
         <button type="button" class="btn outline" data-act="sheet-cancel">Cancel</button>`, null);
     },
+    'ah-confirm'(el) {
+      const name = el.dataset.hospital || $('#ah-other').value.trim();
+      if (!name) { toast('Type your hospital’s name'); $('#ah-other').focus(); return; }
+      Object.assign(state.settings.addHospital, { hospital: name, step: 2 }); save(); closeSheet(); render(); scrollTop();
+    },
+    'ah-back'() {
+      const a = state.settings.addHospital;
+      if (a.step === 1) delete state.settings.addHospital; else a.step -= 1;
+      save(); render(); scrollTop();
+    },
+    'ah-next'() {
+      const a = state.settings.addHospital;
+      if (a.step === 2) {
+        const to = $('#ah-to').value.trim();
+        if (!/^\S+@\S+\.\S+$/.test(to)) { toast('Enter the email address you send claims to'); return; }
+        a.claimsTo = to;
+      } else if (a.step === 3) {
+        const d = $('#ah-paid').value;
+        if (!d || d > isoDate(new Date())) { toast(d ? 'That date is in the future' : 'Choose the date you were last paid'); return; }
+        a.lastPaid = d;
+      } else if (a.step === 4) {
+        const from = $('#ah-from').value, to = $('#ah-until').value;
+        if (!from !== !to) { toast('Choose both dates, or tap Skip'); return; }
+        if (from && to <= from) { toast('The last day must be after the first day'); return; }
+        a.from = from; a.to = to;
+      }
+      a.step += 1; save(); render(); scrollTop();
+    },
+    'ah-skip'() { Object.assign(state.settings.addHospital, { from: '', to: '', step: 5 }); save(); render(); scrollTop(); },
+    'ah-copy'(el) { if (copyText(SUGGEST_EMAIL)) { el.textContent = 'Copied'; el.classList.add('copied'); } else toast('Press and hold the address to copy it'); },
+    // Copies the address too, so it's ready to paste even if Copy was missed.
+    'ah-open'(el) { copyText(SUGGEST_EMAIL); location.href = el.getAttribute('href'); },
+    'ah-done'() { delete state.settings.addHospital; save(); render(); scrollTop(); },
     'change-hospital'() { openSheet('Change hospital', Hospitals.sheet(), null); $('#sheet-save').style.visibility = 'hidden'; },
     'hospital-switch'(el) {
       if (Hospitals.switchTo(el.dataset.to)) location.replace(location.pathname); else toast('Could not switch — phone storage may be full');
     },
-    'pick-workplace'(el) { state.settings.workplace = el.dataset.workplace; save(); welcomeStep = 1; render(); scrollTop(); },
+    'pick-workplace'(el) { delete state.settings.addHospital; state.settings.workplace = el.dataset.workplace; save(); welcomeStep = 1; render(); scrollTop(); },
     'welcome-finish'() {
       if (!sigPad || !sigPad.drawn) { toast('Sign in the box, or tap Skip'); return; }
       state.settings.signature = sigPad.export(); sigPad = null; save(); welcomeStep = 4; render(); scrollTop();
