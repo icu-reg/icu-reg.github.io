@@ -1,6 +1,6 @@
 {
-  "name": "Overtime Claims",
-  "short_name": "Overtime",
+  "name": "Vic Claims",
+  "short_name": "Vic Claims",
   "description": "Log unrostered overtime and email the claim form to Medical Workforce.",
   "start_url": "./",
   "scope": "./",

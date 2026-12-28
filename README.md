@@ -1,6 +1,6 @@
 # On-Call Log
 
-Live at **https://icu-reg.github.io/** (Overtime Claims: **https://icu-reg.github.io/overtime/**).
+Live at **https://icu-reg.github.io/** (Vic Claims: **https://icu-reg.github.io/overtime/**).
 
 A small iPhone-friendly web app for logging calls while on call and producing a PDF to send in to work.
 
@@ -35,7 +35,7 @@ repository **Settings → Pages → Deploy from a branch**, choose the branch an
 
 ---
 
-# Overtime Claims (`/overtime/`)
+# Vic Claims (`/overtime/`)
 
 Live at **https://icu-reg.github.io/overtime/**. A second app for logging unrostered overtime and emailing the Alfred Health *Unrostered Overtime Claim Form*.
 

@@ -2,7 +2,7 @@
 window.CONTACT = {
   email: 'zakarydoherty@gmail.com',
   feedbackLink() {
-    return `mailto:${this.email}?subject=${encodeURIComponent('Overtime Claims app – feedback')}`
+    return `mailto:${this.email}?subject=${encodeURIComponent('Vic Claims app – feedback')}`
       + `&body=${encodeURIComponent("Hi,\n\nWhat happened, or what would you change?\n\n\nPhone and iOS version (if it's a problem):\n\nThanks")}`;
   },
 };

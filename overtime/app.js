@@ -1,4 +1,4 @@
-/* Overtime Claims — everything is stored on this device only (localStorage). */
+/* Vic Claims — everything is stored on this device only (localStorage). */
 (() => {
   'use strict';
 
@@ -213,7 +213,7 @@
     }
     return `<div class="welcome install-guide">
       <img src="icons/claims-180.png" alt="" class="welcome-icon">
-      <h2>First, add Overtime Claims to your Home Screen</h2>
+      <h2>First, add Vic Claims to your Home Screen</h2>
       <p class="muted">It then opens like a normal app, works without signal, and keeps your details and overtime saved.</p>
       ${steps}
       <button class="link small" data-act="skip-install-guide">Skip — keep using it in the browser</button>
@@ -901,8 +901,8 @@
   // The answers are kept in settings.addHospital, so coming back from the email app returns to the same step.
   const longDay = (s) => parseDate(s).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   // The address is left out on purpose: people copy it in the step before and paste it into "To".
-  const addHospitalLink = (a) => `mailto:?subject=${encodeURIComponent(`Overtime Claims app – add ${a.hospital}`)}`
-    + `&body=${encodeURIComponent(`Hi,\n\nPlease add my hospital to the Overtime Claims app. I've attached a blank PDF of our on-call (recall) form and our overtime form, or just the one if that's all we have.\n\nHospital: ${a.hospital}\nClaims are emailed to: ${a.claimsTo || 'not sure'}\nLast paid: ${a.lastPaid ? longDay(a.lastPaid) : 'not sure'}\nPay cycle: ${a.from ? `${longDay(a.from)} to ${longDay(a.to)}` : 'not sure'}\n\nThanks`)}`;
+  const addHospitalLink = (a) => `mailto:?subject=${encodeURIComponent(`Vic Claims app – add ${a.hospital}`)}`
+    + `&body=${encodeURIComponent(`Hi,\n\nPlease add my hospital to the Vic Claims app. I've attached a blank PDF of our on-call (recall) form and our overtime form, or just the one if that's all we have.\n\nHospital: ${a.hospital}\nClaims are emailed to: ${a.claimsTo || 'not sure'}\nLast paid: ${a.lastPaid ? longDay(a.lastPaid) : 'not sure'}\nPay cycle: ${a.from ? `${longDay(a.from)} to ${longDay(a.to)}` : 'not sure'}\n\nThanks`)}`;
   function addHospitalView(a) {
     const head = (q) => `<div class="wiz-head"><button class="link" data-act="ah-back">‹ Back</button>
       <div class="dots" aria-hidden="true">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= a.step ? 'on' : ''}"></i>`).join('')}</div></div><h2>${q}</h2>`;
@@ -960,7 +960,7 @@
     if (welcomeStep === 0) {
       return `<div class="welcome">
         <img src="icons/claims-180.png" alt="" class="welcome-icon">
-        <h2>Overtime Claims</h2>
+        <h2>Vic Claims</h2>
         <p class="muted">This app aims to make the claiming of overtime as quick and easy as possible.</p>
         ${dots}
         <h3 class="welcome-q">Where do you work?</h3>
@@ -1631,7 +1631,7 @@
       installPrompt = null; render();
     },
     async 'share-app'() {
-      const data = { title: 'Overtime Claims', text: 'Overtime Claims — log unrostered overtime and email the claim form in seconds. Open in Safari, then Share → Add to Home Screen.', url: APP_URL };
+      const data = { title: 'Vic Claims', text: 'Vic Claims — log unrostered overtime and email the claim form in seconds. Open in Safari, then Share → Add to Home Screen.', url: APP_URL };
       if (navigator.share) { try { await navigator.share(data); return; } catch (e) { if (e.name === 'AbortError') return; } }
       toast(copyText(APP_URL) ? 'Link copied' : APP_URL);
     },

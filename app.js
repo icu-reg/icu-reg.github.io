@@ -1719,7 +1719,7 @@
     },
     async 'share-app'() {
       const data = EMBED
-        ? { title: 'Overtime Claims', text: 'Overtime Claims — log overtime and on-call recalls and make the claim forms. Open in Safari, then Share → Add to Home Screen.', url: APP_URL }
+        ? { title: 'Vic Claims', text: 'Vic Claims — log overtime and on-call recalls and make the claim forms. Open in Safari, then Share → Add to Home Screen.', url: APP_URL }
         : { title: 'On-Call Log', text: 'On-Call Log — log on-call recalls and make the claim form. Open in Safari, then Share → Add to Home Screen.', url: APP_URL };
       if (navigator.share) {
         try { await navigator.share(data); return; } catch (e) { if (e.name === 'AbortError') return; }
