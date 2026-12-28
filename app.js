@@ -887,7 +887,7 @@
     const lastPhys = [...state.calls].filter((x) => x.type === 'recall').sort((a, b) => b.time.localeCompare(a.time))[0] || {};
     cw = { shiftId, back: { ...route }, step: 'type', hist: [], type: '',
       ago: null, time: toHM(Date.now()), manualTime: false,
-      duration: '', manualDur: false, leftHome: '', backHome: '', kmTo: lastPhys.kmTo ?? '', kmFrom: lastPhys.kmFrom ?? '',
+      duration: '', manualDur: false, manualHome: '', leftHome: '', backHome: '', kmTo: lastPhys.kmTo ?? '', kmFrom: lastPhys.kmFrom ?? '',
       from: '', otherFrom: false, reason: '', urn: '', patient: '', savedId: null,
       day: shiftDays(shift).length && !isOver(shift) ? dayKey(new Date()) : '' };
     render(); window.scrollTo(0, 0); $('#view').scrollTop = 0;
@@ -900,6 +900,7 @@
   const cwDays = () => shiftDays(state.shifts.find((x) => x.id === cw.shiftId));
   const cwTime = () => (cw.ago != null ? cw.agoTime
     : cw.time ? homeTime(cw.time, state.shifts.find((x) => x.id === cw.shiftId), cw.day) : null);
+  const cwLeftAt = () => new Date(homeTime(cw.leftHome, state.shifts.find((x) => x.id === cw.shiftId), cw.day)).getTime();
   function cwSoFar() {
     const bits = [cw.type === 'recall' ? 'Went in' : 'Remote'];
     if (cw.type === 'phone' && cw.hist.includes('time')) bits.push(cw.ago != null ? t12(toHM(cw.agoTime)) : `${cw.day ? dayLabel(cw.day) + ' ' : ''}${t12(cw.time)}`);
@@ -964,12 +965,24 @@
     }
     if (cw.step === 'left' || cw.step === 'back') {
       const left = cw.step === 'left', key = left ? 'leftHome' : 'backHome';
-      return `${head(left ? 'When did you leave home?' : 'When did you get back home?')}
-        ${left ? dayPick : ''}
-        <input type="time" class="big-time" data-cw="${key}" value="${esc(cw[key])}" aria-label="${left ? 'Left home' : 'Got back home'}">
-        <p class="center muted small" style="margin-top:10px">${left ? 'Travel time is paid, so this is when you set off.' : `Paid from ${t12(cw.leftHome)} until you got home.`}</p>
-        ${foot(`<button class="btn soft" data-act="cw-now" data-key="${key}">Now (${t12(nowHHMM())})</button>
-          <button class="btn primary huge" data-act="cw-home-next">Next</button>`)}`;
+      const q = head(left ? 'When did you leave home?' : 'When did you get back home?');
+      const hint = `<p class="center muted small" style="margin-top:10px">${left ? 'Travel time is paid, so this is when you set off.' : `Paid from ${t12(cw.leftHome)} until you got home.`}</p>`;
+      if (cw.manualHome === cw.step) {
+        return `${q}
+          ${left ? dayPick : ''}
+          <input type="time" class="big-time" data-cw="${key}" value="${esc(cw[key])}" aria-label="${left ? 'Left home' : 'Got back home'}">
+          ${hint}
+          ${next('cw-home-next')}`;
+      }
+      return `${q}
+        <div class="choices">
+          ${[[0, 'Now'], [15, '15 mins ago'], [30, '30 mins ago'], [45, '45 mins ago'], [60, '1 hour ago']].map(([m, label]) => {
+            const at = Date.now() - m * 60000, tooEarly = !left && at < cwLeftAt() + 60000;
+            return opt('cw-home-ago', `data-min="${m}" ${tooEarly ? 'disabled' : ''}`, label, tooEarly ? 'before you left' : fmtTime(at));
+          }).join('')}
+          ${manual('cw-manual-home', 'Enter the time')}
+        </div>
+        ${hint}`;
     }
     if (cw.step === 'km') {
       const km = (parseFloat(cw.kmTo) || 0) + (parseFloat(cw.kmFrom) || 0);
@@ -1066,7 +1079,21 @@
     'cw-manual-dur'() { cw.manualDur = true; render(); setTimeout(() => $('[data-cw=duration]')?.focus(), 50); },
     'cw-dur-typed'() { if (!(parseInt(cw.duration, 10) > 0)) { toast('Enter the minutes'); return; } cwGo('from'); },
     'cw-day'(el) { cw.day = el.dataset.day; render(); },
-    'cw-now'(el) { cw[el.dataset.key] = nowHHMM(); if (el.dataset.key === 'leftHome' && cwDays().length) cw.day = dayKey(new Date()); render(); },
+    'cw-home-ago'(el) {
+      const at = Date.now() - Number(el.dataset.min) * 60000, left = cw.step === 'left';
+      const typeIt = (msg) => { cw.manualHome = cw.step; render(); toast(msg); };
+      if (left) {
+        const outside = outsideShift(at, state.shifts.find((x) => x.id === cw.shiftId));
+        if (/before/.test(outside)) { toast(outside); return; }
+        if (outside) { typeIt('This on-call has ended — enter when you left home'); return; }
+        cw.leftHome = toHM(at); if (cwDays().length) cw.day = dayKey(new Date(at));
+        cw.manualHome = ''; cwGo('back'); return;
+      }
+      // Compared as real times: left on another day, "Now" would otherwise look like a short trip.
+      if (at - cwLeftAt() > 16 * 36e5) { typeIt('You left over 16 hours ago — enter when you got back'); return; }
+      cw.backHome = toHM(at); cw.manualHome = ''; cwGo('km');
+    },
+    'cw-manual-home'() { cw.manualHome = cw.step; render(); },
     'cw-home-next'() {
       if (cw.step === 'left') {
         if (!cw.leftHome) { toast('Enter when you left home'); return; }
@@ -1089,6 +1116,7 @@
     'cw-save'() { cwSave(); },
     'cw-back'() {
       if (cw.step === 'time' && cw.manualTime) { cw.manualTime = false; render(); return; }
+      if ((cw.step === 'left' || cw.step === 'back') && cw.manualHome === cw.step) { cw.manualHome = ''; render(); return; }
       if (cw.step === 'dur' && cw.manualDur) { cw.manualDur = false; render(); return; }
       if (cw.step === 'from' && cw.otherFrom) { cw.otherFrom = false; render(); return; }
       if (!cw.hist.length) { route = cw.back; cw = null; render(); return; }
