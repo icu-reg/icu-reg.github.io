@@ -5,6 +5,7 @@
   const KEY = 'overtime-log-v1';
   const formUrl = () => (isGrampians() ? 'form/grampians-claim.pdf' : 'form/unrostered-overtime-claim.pdf');
   const DEFAULT_TO = 'medicalrosters@alfred.org.au';
+  const GRAMPIANS_TO = 'MedWorkBallarat@gh.org.au';
   const ROWS_PER_FORM = 6;
   const FIRST_HOURS = 2; // first 2 hours of each overtime occasion at 150%, the rest at 200%
 
@@ -898,7 +899,7 @@
       <p class="muted small" style="margin:-6px 4px 0">Rates from the AMA Victoria Doctors in Training Agreement 2022–2026 (as at ${RATES_FROM}) plus the 6% MOU increase. Each day: first 2 hours at 150%, then 200%.</p>
       ${isRegistrar() ? onCallSettings() : ''}
       <h2 class="section-title">Email</h2>
-      ${f('emailTo', 'Send claims to', `type="email" inputmode="email" autocapitalize="off" placeholder="${isGrampians() ? 'Where your claims go' : DEFAULT_TO}"`)}
+      ${f('emailTo', 'Send claims to', `type="email" inputmode="email" autocapitalize="off" placeholder="${isGrampians() ? GRAMPIANS_TO : DEFAULT_TO}"`)}
       <h2 class="section-title">Signature</h2>
       <div class="card center">
         ${st.signature ? `<img class="sigpreview" src="${esc(st.signature)}" alt="Your signature">
@@ -1275,7 +1276,7 @@
 
   // ---------- sending ----------
   let pendingSend = null;
-  const recipient = () => (state.settings.emailTo || '').trim() || (isGrampians() ? '' : DEFAULT_TO);
+  const recipient = () => (state.settings.emailTo || '').trim() || (isGrampians() ? GRAMPIANS_TO : DEFAULT_TO);
 
   // ---------- Grampians Health: one claim for overtime and on call ----------
   const waitingOnCalls = () => {
@@ -1417,10 +1418,12 @@
       body.innerHTML = `${summary}
         <button type="button" class="btn outline preview-btn" data-act="preview-claim" ${wait}>Preview the form</button>
         <ol class="send-steps">
-          ${recipient() ? `<li class="addr-step"><span class="n">1</span><div><b>Copy the email address</b></div>
+          ${p.typing ? `<li><span class="n">1</span><label class="field" style="flex:1;margin:0"><span>Send it to (remembered)</span>
+            <input type="email" inputmode="email" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" data-setting="emailTo" value="${esc(state.settings.emailTo)}" placeholder="Email address"></label></li>`
+            : `<li class="addr-step"><span class="n">1</span><div><b>Copy the email address</b></div>
             <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button>
-            <span class="addr">${esc(recipient())}</span></li>` : `<li><span class="n">1</span><label class="field" style="flex:1;margin:0"><span>Who does it go to? (remembered)</span>
-            <input type="email" inputmode="email" autocapitalize="off" autocomplete="off" data-setting="emailTo" value="${esc(state.settings.emailTo)}" placeholder="Email address"></label></li>`}
+            <span class="addr">${esc(recipient())}</span></li>`}
+          ${isGrampians() ? `<li class="addr-other"><button type="button" class="link small" data-act="${p.typing ? 'usual-address' : 'type-address'}">${p.typing ? `Use ${GRAMPIANS_TO}` : 'Type a different address'}</button></li>` : ''}
           <li><span class="n">2</span><div><b>Open email</b></div>
             <button type="button" class="btn primary" data-act="share-claim" id="share-btn" ${wait}>${ready ? 'Open' : 'Wait…'}</button></li>
           <li><span class="n">3</span><div><b>Paste the address into “To”</b></div></li>
@@ -1468,7 +1471,7 @@
   function shareClaim() {
     const p = pendingSend;
     if (!p || !p.file) return;
-    if (!recipient()) { toast('Enter the email address first'); $('#sheet [data-setting=emailTo]')?.focus(); return; }
+    if (p.typing && !/^\S+@\S+\.\S+$/.test((state.settings.emailTo || '').trim())) { toast('Check the email address'); $('#sheet [data-setting=emailTo]')?.focus(); return; }
     copyText(recipient());
     countClaim(p);
     if (navigator.canShare && navigator.canShare({ files: [p.file] })) {
@@ -1694,6 +1697,9 @@
         setTimeout(() => askIfSent(true), 800);
       }
     },
+    // Grampians has more than one site, so the address can be changed as the claim is sent.
+    'type-address'() { if (pendingSend) { pendingSend.typing = true; renderSend(); $('#sheet [data-setting=emailTo]')?.focus(); } },
+    'usual-address'() { if (pendingSend) { pendingSend.typing = false; state.settings.emailTo = ''; save(); renderSend(); } },
     'send-view'(el) { if (pendingSend) { pendingSend.view = el.dataset.view; renderSend(); } },
     'sent-form'(el) { const f = sentForms()[Number(el.dataset.i)]; if (f) openSentForm(f); },
     'toggle-paid'(el) {
