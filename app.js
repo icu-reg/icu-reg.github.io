@@ -1339,7 +1339,7 @@
       cell(M, y, a, 8, 'Name', { fill: true, bold: true }); cell(M + a, y, b, 8, st.name, { size: 11 });
       cell(M + a + b, y, c, 8, 'Employee #', { fill: true, bold: true }); cell(M + a + b + c, y, d, 8, st.employeeId, { size: 11 });
       y += 8;
-      cell(M, y, a, 8, 'Department', { fill: true, bold: true }); cell(M + a, y, b, 8, unit || st.department, { size: 11 });
+      cell(M, y, a, 8, 'Department', { fill: true, bold: true }); cell(M + a, y, b, 8, unit ?? st.department, { size: 11 });
       cell(M + a + b, y, c, 8, 'Signature', { fill: true, bold: true }); cell(M + a + b + c, y, d, 8, '');
       drawSignature(doc, M + a + b + c + 1.5, y + 0.4, d - 3, 7.2);
       y += 8; bar(y, 6, 'SUPERVISING CONSULTANT / UNIT HEAD APPROVAL'); y += 6;
@@ -1408,14 +1408,14 @@
 
   function askRecallUnit(shifts) {
     const st = state.settings;
-    const last = st.lastUnit || st.department || '';
+    const last = st.lastUnit ?? st.department ?? ''; // left blank last time: stays blank
     const late = shifts.filter(isLateShift);
     const recentUnits = (st.recentUnits || []).filter((x) => x !== last).slice(0, 3);
     // The Monash form has no unit box: only a late claim needs a question first.
     const monash = isMonash();
     if (monash && !late.length) { openRecallSend(shifts, '', ''); return; }
     openSheet('Recall form', `
-      ${monash ? '' : `<label class="field"><span>What unit were you working in?</span>
+      ${monash ? '' : `<label class="field"><span>What unit were you working in? (optional)</span>
         <input name="unit" value="${esc(last)}" autocapitalize="words" autocomplete="off" placeholder="e.g. Respiratory" enterkeyhint="go"></label>
       ${recentUnits.length ? `<div class="chips" style="margin-top:-4px">${recentUnits.map((x) => `<button type="button" class="chip" data-act="pick-unit" data-unit="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}`}
       ${late.length ? `<p class="note" style="margin:6px 0 10px">${late.length === shifts.length ? 'This on-call is' : `${late.length} of these on-calls are`} past the claim deadline (${esc(dueText(claimDue(late[0].start)))}).</p>
@@ -1424,17 +1424,16 @@
       <button type="submit" class="btn primary huge" style="margin-top:8px">Continue</button>`, (d) => {
       const unit = String(d.unit || '').trim();
       if (monash) { const lr = String(d.lateReason || '').trim(); if (!lr) { toast('Add a reason for late submission'); return false; } openRecallSend(shifts, '', lr); return false; }
-      if (!unit) { toast('Enter your unit'); $('#sheet-form [name=unit]')?.focus(); return false; }
       const lateReason = late.length ? String(d.lateReason || '').trim() : '';
       if (late.length && !lateReason) { toast('Add a reason for late submission'); $('#sheet-form [name=lateReason]')?.focus(); return false; }
       st.lastUnit = unit;
-      st.recentUnits = [unit, ...(st.recentUnits || []).filter((x) => x !== unit)].slice(0, 4);
+      if (unit) st.recentUnits = [unit, ...(st.recentUnits || []).filter((x) => x !== unit)].slice(0, 4);
       save();
       openRecallSend(shifts, unit, lateReason);
       return false;
     }, 'Next');
     $('#sheet-save').style.visibility = 'hidden';
-    if (!last) setTimeout(() => $('#sheet-form [name=unit]')?.focus(), 80);
+    if (st.lastUnit == null && !last) setTimeout(() => $('#sheet-form [name=unit]')?.focus(), 80);
   }
 
   function openRecallSend(shifts, unit, lateReason) {

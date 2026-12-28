@@ -1272,7 +1272,7 @@
     const late = entries.filter(isLate).sort(byWhen);
     const recentUnits = (state.settings.recentUnits || []).filter((x) => x !== last).slice(0, 3);
     openSheet('Claim form', `
-      <label class="field"><span>What unit were you working in?</span>
+      <label class="field"><span>What unit were you working in? (optional)</span>
         <input name="unit" value="${esc(last)}" autocapitalize="words" autocomplete="off" placeholder="e.g. Respiratory" enterkeyhint="go"></label>
       ${recentUnits.length ? `<div class="chips" style="margin-top:-4px">${recentUnits.map((x) => `<button type="button" class="chip" data-act="pick-unit" data-unit="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
       ${late.length ? `<p class="note" style="margin:6px 0 10px">${late.length === entries.length ? 'These days are' : `${late.length} of these days are`} past the claim deadline (${esc(dueText(payPeriod(claimDate(late[0]))))}).</p>
@@ -1280,17 +1280,16 @@
           <textarea name="lateReason" rows="2" placeholder="e.g. On leave"></textarea></label>` : ''}
       <button type="submit" class="btn primary huge" style="margin-top:8px">Continue</button>`, (d) => {
       const unit = String(d.unit || '').trim();
-      if (!unit) { toast('Enter your unit'); $('#sheet-form [name=unit]')?.focus(); return false; }
       const lateReason = late.length ? String(d.lateReason || '').trim() : '';
       if (late.length && !lateReason) { toast('Add a reason for late submission'); $('#sheet-form [name=lateReason]')?.focus(); return false; }
       state.settings.lastUnit = unit;
-      state.settings.recentUnits = [unit, ...(state.settings.recentUnits || []).filter((x) => x !== unit)].slice(0, 4);
+      if (unit) state.settings.recentUnits = [unit, ...(state.settings.recentUnits || []).filter((x) => x !== unit)].slice(0, 4);
       save();
       openSend(entries, unit, lateReason);
       return false; // keep the sheet open: openSend has replaced its contents
     }, 'Next');
     $('#sheet-save').style.visibility = 'hidden'; // the big Continue button does the same job
-    if (!last) setTimeout(() => $('#sheet-form [name=unit]')?.focus(), 80);
+    if (state.settings.lastUnit == null) setTimeout(() => $('#sheet-form [name=unit]')?.focus(), 80);
   }
 
   async function openSend(entries, unit = '', lateReason = '') {
@@ -1694,7 +1693,6 @@
         ? `<p style="margin-bottom:12px;font-size:20px"><b>${esc(name)}</b></p>`
         : `<label class="field"><span>Name of your hospital</span><input id="ah-other" autocomplete="off" autocapitalize="words" value="${esc(Hospitals.PENDING.includes(state.settings.addHospital.hospital) ? '' : state.settings.addHospital.hospital)}"></label>`}
         <p class="note" style="margin-bottom:12px"><b>Please note:</b> we can only add your hospital if claiming there means filling out a form by hand.</p>
-        <p class="muted small" style="margin-bottom:16px">If you claim through an online survey (such as Microsoft Teams), or your hospital’s own app or website, we’re unable to add it.</p>
         <button type="button" class="btn primary huge" data-act="ah-confirm" data-hospital="${esc(name)}">Yes, we fill out a form</button>
         <button type="button" class="btn outline" data-act="sheet-cancel">Cancel</button>`, null);
     },
