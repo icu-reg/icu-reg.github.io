@@ -275,6 +275,7 @@
       // Registrars get back from the Overtime screen to the Main menu.
       if (wiz && wiz.step === 0 && isRegistrar() && otScreen) { $('#back').hidden = false; $('#back').textContent = '‹ Main menu'; }
     }
+    else if (route.tab === 'payslip') { $('#title').textContent = 'Check my payslip'; $('#back').hidden = false; $('#back').textContent = '‹ Back'; view.innerHTML = payslipView(); }
     else if (route.tab === 'claims') { $('#title').textContent = 'Claims'; view.innerHTML = claimsView(); }
     else {
       $('#title').textContent = 'Settings'; view.innerHTML = meView();
@@ -396,6 +397,7 @@
           <button class="choice home-choice main-choice" data-act="wiz-begin"><b>Log overtime</b></button>
           <button class="choice home-choice main-choice" data-act="send-all"><b>Create claim form</b>${u.length ? `<span>From ${u.length} logged day${u.length === 1 ? '' : 's'}</span>` : ''}</button>
         </div>
+        <button class="btn soft" data-act="go-payslip" style="margin-top:12px">Check my payslip</button>
         ${u.length ? `<h2 class="section-title">Ready to send <span class="muted">· tap to edit</span></h2>
           <div class="list">${u.map((e) => entryRow(e)).join('')}</div>` : ''}
         ${waitingSection()}
@@ -764,7 +766,7 @@
       ${periodCard('This pay period', now)}
       ${periodCard('Last pay period', prev)}
       ${forms.length ? `<h2 class="section-title">Sent forms <span class="muted">· tap to view, save or mark paid</span></h2>
-        ${unpaidNote().replace('data-act="go-claims"', 'data-act="noop"').replace(' ›', '')}
+        ${unpaidNote()}
         <div class="list">${forms.map((f, i) => {
           const s = sumOf(f.entries);
           const first = f.entries[0].date, last = f.entries[f.entries.length - 1].date;
@@ -794,7 +796,42 @@
   const overdueUnpaid = () => sentForms().filter(unpaidTooLong);
   function unpaidNote() {
     const n = overdueUnpaid().length;
-    return n ? `<button class="deadline late unpaid-note" data-act="go-claims">${n} sent form${n === 1 ? ' hasn’t' : 's haven’t'} been marked as paid after 3 weeks — check your payslip ›</button>` : '';
+    return n ? `<button class="deadline late unpaid-note" data-act="go-payslip">${n} sent form${n === 1 ? ' hasn’t' : 's haven’t'} been marked as paid after 3 weeks — check your payslip ›</button>` : '';
+  }
+  // Each sent form with the hours and amounts to look for, split by rate as a payslip is.
+  // The on-call section has the same page for recall claims.
+  function payslipView() {
+    const forms = sentForms(), u = unsent().length, rate = hourlyRate();
+    const line = (label, detail, amount) => `<div class="payline"><span><b>${label}</b><small>${detail}</small></span><span>${money(amount)}</span></div>`;
+    const lines = (entries) => {
+      const mins = {};
+      const add = (mult, m) => { if (m) mins[mult] = (mins[mult] || 0) + m; };
+      entries.forEach((e) => {
+        const m = minutesOf(e);
+        if (e.kind === 'unprovided') add(1, m);
+        else if (isPublicHoliday(e)) add(2.5, m);
+        else if (isSunday(e)) add(2, m);
+        else { const p = payOf(m); add(1.5, p.first); add(2, p.rest); }
+      });
+      return Object.keys(mins).map(Number).sort((a, b) => a - b).map((x) => line(
+        x === 1 ? 'Teaching not provided (100%)' : `Overtime at ${x * 100}%${x === 2.5 ? ' (public holiday)' : ''}`, fmtMins(mins[x]), rate * x * mins[x] / 60)).join('');
+    };
+    return `<p class="muted" style="margin:0 4px 14px">Look for these amounts on your payslip, then mark each claim as paid.</p>
+      ${u ? `<button class="btn soft" data-act="send-all" style="margin-bottom:16px">Create claim form · ${u} day${u === 1 ? '' : 's'} not sent</button>` : ''}
+      ${forms.length ? forms.map((f) => {
+        const late = unpaidTooLong(f);
+        return `<section class="card">
+          <p class="muted small">Sent ${esc(fmtDay(isoDate(f.sentAt)))}</p>
+          <p style="font-weight:600;margin:2px 0">${f.entries.map((e) => esc(fmtDay(e.date))).join(' · ')}</p>
+          ${rate ? `<div style="margin-top:8px">${lines(f.entries)}${line('Total', 'Estimate before tax', sumOf(f.entries).amount)}</div>`
+            : '<p class="small muted" style="margin-top:8px">Add your level in Settings to see the amount to look for.</p>'}
+          <div class="paid-box ${f.paidAt ? 'paid' : late ? 'overdue' : ''}">
+            <span>${f.paidAt ? `✓ Paid · marked ${esc(fmtDay(isoDate(f.paidAt)))}` : late ? 'Not marked as paid after 3 weeks' : 'Waiting for payment'}</span>
+            <button type="button" class="btn ${f.paidAt ? 'outline' : 'primary'}" data-act="payslip-paid" data-sent="${esc(f.sentAt)}">${f.paidAt ? 'Undo' : 'Mark as paid'}</button>
+          </div>
+          ${late ? '<p class="small muted" style="margin-top:8px">If it isn’t on your payslip, follow it up with whoever you sent the form to.</p>' : ''}
+        </section>`;
+      }).join('') : '<div class="list"><div class="empty">No claims sent yet. Once you mark a claim form as sent, it appears here so you can check it was paid.</div></div>'}`;
   }
 
   // A past form: rebuilt from its saved days, to view again or save as a PDF.
@@ -1403,6 +1440,7 @@
     'open-ot'() { otScreen = true; wiz = newWiz(); render(); scrollTop(); },
     // Header "‹ Main menu" on the Overtime screen.
     back() {
+      if (route.tab === 'payslip') { route = { tab: route.prev || 'log' }; render(); scrollTop(); return; }
       if (route.from === 'oncall') { location.href = 'oncall/'; return; }
       otScreen = false; wiz = newWiz(); render(); scrollTop(); },
     // The app reopens on the on-call screen until they come back to this menu.
@@ -1574,6 +1612,14 @@
       render();
     },
     'go-claims'() { route = { tab: 'claims' }; render(); scrollTop(); },
+    'go-payslip'() { route = { tab: 'payslip', prev: route.tab }; render(); scrollTop(); },
+    'payslip-paid'(el) {
+      const f = sentForms().find((x) => x.sentAt === el.dataset.sent);
+      if (!f) return;
+      const paidAt = f.paidAt ? null : new Date().toISOString();
+      f.entries.forEach((e) => { e.paidAt = paidAt; });
+      save(); render(); toast(paidAt ? 'Marked as paid' : 'Marked as not paid');
+    },
     noop() {},
     // Save a past form again (share sheet on iPhone, download elsewhere) without asking about marking.
     'save-past'() {
