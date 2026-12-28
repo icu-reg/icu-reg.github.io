@@ -63,6 +63,8 @@
     <div class="card">
       <p style="margin-bottom:12px">You’re using the app for <b>${short(current())}</b>.</p>
       <button class="btn soft" data-act="change-hospital">Change hospital</button>
+      <p class="small muted" style="margin:16px 0 12px">Work somewhere else? Ask for it to be added to the app.</p>
+      <button class="btn soft" data-act="add-hospital">Add a new hospital</button>
     </div>`;
   // For people set up at two hospitals: which one is showing.
   const tag = () => (others().some(saved)
@@ -81,7 +83,17 @@
         <button type="button" class="btn primary huge" data-act="hospital-switch" data-to="${id}">Set up ${short(id)}</button>`)).join('')
       + '<button type="button" class="btn outline" data-act="sheet-cancel">Cancel</button>';
   }
+  // The questions for adding a hospital are in the Overtime app; an unfinished one is picked up again for an hour.
+  const newRequest = () => ({ step: 1, hospital: '', claimsTo: '', lastPaid: '', from: '', to: '', at: Date.now() });
+  function eraseEverything() {
+    const other = others().find(saved);
+    if (!confirm(`Erase ALL overtime, on-call periods, calls and details from this phone${other ? `, including everything saved for ${short(other)}` : ''}?`)) return false;
+    if (!confirm('Are you sure? This cannot be undone.')) return false;
+    eraseSaved();
+    [OT, OC, SECTION].forEach((k) => { try { localStorage.removeItem(k); } catch {} });
+    return true;
+  }
   const eraseSaved = () => LIST.forEach(([id]) => { try { localStorage.removeItem(SAVED + id); } catch {} });
 
-  window.Hospitals = { LIST, PENDING, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved };
+  window.Hospitals = { LIST, PENDING, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved, eraseEverything, newRequest };
 })();

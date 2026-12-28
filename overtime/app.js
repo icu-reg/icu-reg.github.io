@@ -244,8 +244,14 @@
   function render() {
     const view = $('#view');
     const welcoming = !state.settings.onboarded;
-    document.body.classList.toggle('welcoming', welcoming);
+    // Already set up, and asking for another hospital to be added (from Settings).
+    const adding = !welcoming && state.settings.addHospital;
+    document.body.classList.toggle('welcoming', !!(welcoming || adding));
     $('#back').hidden = true;
+    if (adding) {
+      document.body.classList.remove('has-foot');
+      $('#title').textContent = 'Add a hospital'; view.innerHTML = addHospitalView(adding); return;
+    }
     document.querySelectorAll('.tabbar button').forEach((b) => {
       if (b.dataset.tab === route.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
@@ -879,7 +885,7 @@
       </div>
       <h2 class="section-title">Backup</h2>
       <div class="card">
-        <p class="small muted" style="margin-bottom:12px">${isRegistrar() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Everything is stored only on this phone. The app only counts anonymous app opens, so we know how many people use it.</p>
+        <p class="small muted" style="margin-bottom:12px">${isRegistrar() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Everything is stored only on this phone. The app only sends anonymous counts (app opened, added to a Home Screen, claim form made), never your details, patients or pay.</p>
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
@@ -890,7 +896,7 @@
   // ---------- first-run setup ----------
   // The hospitals, and switching between them, are in hospital.js.
   const Hospitals = window.Hospitals, WORKPLACES = Hospitals.LIST;
-  const SUGGEST_EMAIL = 'zakarydoherty@gmail.com';
+  const SUGGEST_EMAIL = window.CONTACT.email;
   // Asking for a hospital that isn't set up yet: a few questions, then an email with the answers written out.
   // The answers are kept in settings.addHospital, so coming back from the email app returns to the same step.
   const longDay = (s) => parseDate(s).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -940,8 +946,7 @@
       <p class="note" style="margin-bottom:16px">⚠️ <b>Don’t forget to attach your forms.</b> Your hospital can’t be added without at least one.</p>
       <button class="btn outline" data-act="ah-done">Done</button></div>`;
   }
-  const feedbackLink = () => `mailto:${SUGGEST_EMAIL}?subject=${encodeURIComponent('Overtime Claims app – feedback')}`
-    + `&body=${encodeURIComponent("Hi,\n\nWhat happened, or what would you change?\n\n\nPhone and iOS version (if it's a problem):\n\nThanks")}`;
+  const feedbackLink = () => window.CONTACT.feedbackLink();
 
   // Setting up a second hospital: the first one is put away, and the hospital is already chosen.
   const firstHospital = () => Hospitals.others().find(Hospitals.saved);
@@ -1329,11 +1334,14 @@
     try { navigator.clipboard.writeText(text).catch(() => {}); return true; } catch { return false; }
   }
 
+  // Adds one to the anonymous total of claims made (see usage.js).
+  const countClaim = (p) => { if (window.Usage && window.Usage.claim('overtime', p.entries)) save(); };
   // Called straight from the tap so iOS allows the share sheet.
   function shareClaim() {
     const p = pendingSend;
     if (!p || !p.file) return;
     copyText(recipient());
+    countClaim(p);
     if (navigator.canShare && navigator.canShare({ files: [p.file] })) {
       navigator.share({ files: [p.file], title: p.meta.subject, text: p.meta.body })
         .then(() => askIfSent())
@@ -1542,6 +1550,7 @@
     'save-pdf'() {
       const p = pendingSend;
       if (!p || !p.file) return;
+      countClaim(p);
       if (navigator.canShare && navigator.canShare({ files: [p.file] })) {
         navigator.share({ files: [p.file], title: p.meta.filename })
           .then(() => askIfSent(true))
@@ -1644,7 +1653,7 @@
     'welcome-back'() { welcomeStep = Math.max(0, welcomeStep - 1); render(); scrollTop(); },
     'pick-level'(el) { state.settings.level = el.dataset.level; save(); welcomeStep = 3; render(); scrollTop(); },
     // A hospital that isn't set up yet (see addHospitalView).
-    'add-hospital'() { state.settings.addHospital = { step: 1, hospital: '', claimsTo: '', lastPaid: '', from: '', to: '' }; save(); render(); scrollTop(); },
+    'add-hospital'() { state.settings.addHospital = Hospitals.newRequest(); save(); render(); scrollTop(); },
     'ah-pick'(el) {
       const name = el.dataset.hospital;
       openSheet('Confirm your hospital', `${name
@@ -1662,8 +1671,8 @@
     },
     'ah-back'() {
       const a = state.settings.addHospital;
-      if (a.step === 1) delete state.settings.addHospital; else a.step -= 1;
-      save(); render(); scrollTop();
+      if (a.step === 1) { actions['ah-done'](); return; }
+      a.step -= 1; save(); render(); scrollTop();
     },
     'ah-next'() {
       const a = state.settings.addHospital;
@@ -1691,7 +1700,15 @@
     'ah-copy'(el) { if (copyText(SUGGEST_EMAIL)) { el.textContent = 'Copied'; el.classList.add('copied'); } else toast('Press and hold the address to copy it'); },
     // Copies the address too, so it's ready to paste even if Copy was missed.
     'ah-open'(el) { copyText(SUGGEST_EMAIL); location.href = el.getAttribute('href'); },
-    'ah-done'() { delete state.settings.addHospital; save(); render(); scrollTop(); },
+    'ah-done'() {
+      delete state.settings.addHospital; save();
+      // People already set up came from Settings, so go back there.
+      if (state.settings.onboarded) {
+        if (state.settings.workplace === 'monash') { location.replace('oncall/?settings'); return; }
+        route = { ...route, tab: 'me' };
+      }
+      render(); scrollTop();
+    },
     'change-hospital'() { openSheet('Change hospital', Hospitals.sheet(), null); $('#sheet-save').style.visibility = 'hidden'; },
     'hospital-switch'(el) {
       if (Hospitals.switchTo(el.dataset.to)) location.replace(location.pathname); else toast('Could not switch — phone storage may be full');
@@ -1711,11 +1728,7 @@
     },
     restore() { $('#restore-file').click(); },
     wipe() {
-      const other = firstHospital();
-      if (!confirm(`Erase ALL overtime, on-call periods, calls and details from this phone${other ? `, including everything saved for ${Hospitals.short(other)}` : ''}?`)) return;
-      if (!confirm('Are you sure? This cannot be undone.')) return;
-      Hospitals.eraseSaved();
-      try { localStorage.removeItem(ONCALL_KEY); localStorage.removeItem('ot-last-section'); } catch {}
+      if (!Hospitals.eraseEverything()) return;
       route = { tab: 'log' };
       state = { settings: {}, entries: [] }; save(); welcomeStep = 0; wiz = null; render(); toast('All data erased');
     },
@@ -1872,6 +1885,8 @@
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (!state.settings.onboarded && state.entries.length) { state.settings.onboarded = true; save(); }
+  // A hospital request left unfinished for over an hour shouldn't get in the way of logging.
+  if (state.settings.onboarded && state.settings.addHospital && Date.now() - (state.settings.addHospital.at || 0) > 36e5) { delete state.settings.addHospital; save(); }
   render();
   maybeNewYear();
 })();

@@ -226,7 +226,8 @@
     else $('#back').textContent = '‹ Back';
     if (route.tab === 'home') { $('#title').textContent = EMBED ? 'On call' : 'On-Call Log'; view.innerHTML = homeView(); startTicker(); }
     else if (inShift) { $('#title').textContent = 'On-call period'; view.innerHTML = shiftView(route.shiftId); }
-    else if (route.tab === 'history') { $('#title').textContent = 'History'; view.innerHTML = historyView(); }
+    else if (route.tab === 'history') { $('#title').textContent = EMBED ? 'Previous claims' : 'History'; view.innerHTML = historyView(); }
+    else if (route.tab === 'payslip') { $('#title').textContent = 'Check my payslip'; $('#back').hidden = false; $('#back').textContent = '‹ On call'; view.innerHTML = payslipView(); }
     else { $('#title').textContent = EMBED ? 'Settings' : 'My details'; view.innerHTML = settingsView(); }
   }
 
@@ -289,6 +290,46 @@
     } catch { return ''; }
   }
 
+  // ---------- paid or not ----------
+  // Recall forms already sent: the on-calls marked at the same moment were one form.
+  const PAY_CHECK_DAYS = 21; // by then it should have been on a payslip
+  function sentClaims() {
+    const groups = new Map();
+    state.shifts.filter((s) => s.sentAt).forEach((s) => { groups.set(s.sentAt, [...(groups.get(s.sentAt) || []), s]); });
+    return [...groups.entries()].map(([sentAt, shifts]) => ({ sentAt, paidAt: shifts[0].paidAt || null,
+      shifts: shifts.sort((a, b) => a.start.localeCompare(b.start)) })).sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+  }
+  const unpaidTooLong = (c) => !c.paidAt && Date.now() - new Date(c.sentAt) > PAY_CHECK_DAYS * 864e5;
+  function claimButtons() {
+    if (!EMBED) return '';
+    const n = sentClaims().filter(unpaidTooLong).length;
+    return `<button class="btn soft" data-act="go-history">View previous claims</button>
+      <button class="btn soft" data-act="go-payslip">Check my payslip${n ? ` · ${n} not paid yet?` : ''}</button>`;
+  }
+  function payslipView() {
+    const claims = sentClaims(), waiting = unsentShifts().length, rate = hourlyRate();
+    const line = (label, detail, amount) => (amount ? `<div class="payline"><span><b>${label}</b><small>${detail}</small></span><span>${money(amount)}</span></div>` : '');
+    const h = (n) => `${Math.round(n * 100) / 100} h`;
+    return `<p class="muted" style="margin:0 4px 14px">Look for these amounts on your payslip, then mark each claim as paid.</p>
+      ${waiting ? `<button class="btn soft" data-act="send-unsent" style="margin-bottom:16px">Create recall claim form · ${waiting} on-call${waiting === 1 ? '' : 's'} not sent</button>` : ''}
+      ${claims.length ? claims.map((c) => {
+        const t = { remotePay: 0, remoteHours: 0, physPay: 0, physHours: 0, carPay: 0, km: 0, allowance: 0, periods: 0, total: 0 };
+        c.shifts.forEach((s) => { const p = payFor(shiftCalls(s.id), s); Object.keys(t).forEach((k) => { t[k] += p[k]; }); });
+        const late = unpaidTooLong(c);
+        return `<section class="card">
+          <p class="muted small">Sent ${esc(fmtDate(c.sentAt))}</p>
+          ${c.shifts.map((s) => `<p style="font-weight:600;margin:2px 0">${esc(shiftRange(s))}</p>`).join('')}
+          ${rate ? `<div style="margin-top:8px">${line('Remote recall', h(t.remoteHours), t.remotePay)}${line('Went in', h(t.physHours), t.physPay)}${line('Car', `${t.km} km`, t.carPay)}${line('On-call allowance', `${t.periods} day${t.periods === 1 ? '' : 's'}`, t.allowance)}${line('Total', 'Estimate before tax', t.total)}</div>`
+            : '<p class="small muted" style="margin-top:8px">Add your year level in Settings to see the amount to look for.</p>'}
+          <div class="paid-box ${c.paidAt ? 'paid' : late ? 'overdue' : ''}">
+            <span>${c.paidAt ? `✓ Paid · marked ${esc(fmtDate(c.paidAt))}` : late ? 'Not marked as paid after 3 weeks' : 'Waiting for payment'}</span>
+            <button type="button" class="btn ${c.paidAt ? 'outline' : 'primary'}" data-act="toggle-claim-paid" data-sent="${esc(c.sentAt)}">${c.paidAt ? 'Undo' : 'Mark as paid'}</button>
+          </div>
+          ${late ? '<p class="small muted" style="margin-top:8px">If it isn’t on your payslip, follow it up with whoever you sent the form to.</p>' : ''}
+        </section>`;
+      }).join('') : '<div class="list"><div class="empty">No claims sent yet. Once you mark a recall form as sent, it appears here so you can check it was paid.</div></div>'}`;
+  }
+
   function homeView() {
     const s = activeShift();
     const standalone = window.navigator.standalone === true ||
@@ -304,7 +345,7 @@
           <p class="sub">Start an on-call period to begin logging calls.</p>
           <button class="btn primary huge" data-act="start-shift">Start on-call</button>
         </section>
-        ${EMBED ? `<button class="btn soft" data-act="go-history">On-call history &amp; recall forms</button>` : ''}
+        ${claimButtons()}
         ${EMBED && unsentShifts().length ? `<button class="btn soft" data-act="send-unsent">Create recall claim form · ${unsentShifts().length} on-call${unsentShifts().length === 1 ? '' : 's'} not sent</button>` : ''}
         ${last ? `<h2 class="section-title">Last on-call</h2>
         <div class="list"><button class="row" data-act="open-shift" data-id="${esc(last.id)}">
@@ -327,7 +368,7 @@
         <button class="btn primary huge" data-act="new-call" data-shift="${esc(s.id)}">+ Log a call</button>
         <button class="btn outline" data-act="end-shift">End on-call</button>
       </section>
-      ${EMBED ? `<button class="btn soft" data-act="go-history">On-call history &amp; recall forms</button>` : ''}
+      ${claimButtons()}
       <h2 class="section-title">Calls this period</h2>
       ${callList([...calls].reverse(), 'No calls yet.')}
       ${earningsCard()}${EMBED ? window.Hospitals.tag() : ''}`;
@@ -393,7 +434,7 @@
         return `<button class="row" data-act="open-shift" data-id="${esc(s.id)}">
           <span class="body">
             <span class="line1">${esc(shiftRange(s))}${isLive(s) ? '<span class="badge">Active</span>' : ''}</span>
-            <span class="line2">${n} call${n === 1 ? '' : 's'}${s.end ? ' · ' + fmtDur(new Date(s.end) - new Date(s.start)) : ''}${s.sentAt ? ' · ✓ sent' : ''}</span>
+            <span class="line2">${n} call${n === 1 ? '' : 's'}${s.end ? ' · ' + fmtDur(new Date(s.end) - new Date(s.start)) : ''}${s.paidAt ? ' · ✓ paid' : s.sentAt ? ' · ✓ sent' : ''}</span>
           </span><span class="chev" aria-hidden="true">›</span></button>`;
       }).join('')}</div>`;
   }
@@ -472,13 +513,26 @@
         : '<button class="btn soft" data-act="draw-signature">Add my signature</button>'}
       </div>
       ${window.Hospitals.card()}
-      <h2 class="section-title">Backup of on-call data</h2>
+      <h2 class="section-title">Share with a colleague</h2>
+      <div class="card center">
+        <div class="qr">${qrSvg(APP_URL)}</div>
+        <p class="small muted" style="margin:10px 0 12px">They scan this with their iPhone camera, or you send them the link.</p>
+        <button class="btn soft" data-act="share-app">Send the link</button>
+      </div>
+      <h2 class="section-title">Feedback</h2>
+      <div class="card">
+        <p class="small muted" style="margin-bottom:12px">Something not working, or an idea to make claiming easier?</p>
+        <a class="btn soft" href="${esc(window.CONTACT.feedbackLink())}" style="text-decoration:none">Suggest a change or report a problem</a>
+      </div>
+      <h2 class="section-title">Backup</h2>
       <div class="card">
         ${window.Hospitals.others().some(window.Hospitals.saved) ? `<p class="small muted" style="margin-bottom:12px">This covers ${window.Hospitals.short(window.Hospitals.current())} only. Change hospital to back up the other one.</p>` : ''}
+        <p class="small muted" style="margin-bottom:12px">The file includes patient URNs, so keep it somewhere safe. Everything is stored only on this phone. The app only sends anonymous counts (app opened, added to a Home Screen, claim form made), never your details, patients or pay.</p>
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
       </div>
+      <button class="btn danger" data-act="wipe">Erase all data on this phone</button>
       <p class="muted small center" style="margin-top:18px">Contains patient identifiers — keep this phone passcode-locked.</p>`;
     }
     return `<p class="muted small" style="margin:0 4px 14px">These details are printed on the recall claim form.</p>
@@ -1348,6 +1402,8 @@
   const unsentShifts = () => state.shifts.filter((s) => isOver(s) && !s.sentAt && shiftCalls(s.id).length)
     .sort((a, b) => a.start.localeCompare(b.start));
   let pendingSend = null;
+  // Adds one to the anonymous total of claims made (see usage.js).
+  const countClaim = (p) => { if (window.Usage && window.Usage.claim('on-call', p.shifts)) save(); };
 
   function askRecallUnit(shifts) {
     const st = state.settings;
@@ -1537,6 +1593,7 @@
       const p = pendingSend; if (!p) return;
       if (!recipient()) { toast('Enter the email address first'); $('#sheet [data-setting=monashTo]')?.focus(); return; }
       copyText(recipient());
+      countClaim(p);
       const fallback = () => {
         downloadFile(p.file, p.filename);
         setTimeout(() => { location.href = `mailto:${encodeURIComponent(recipient())}?subject=${encodeURIComponent(p.subject)}&body=${encodeURIComponent(p.body + '\n\n(The recall form PDF has been saved to your downloads — please attach it.)')}`; }, 400);
@@ -1549,6 +1606,7 @@
     },
     'save-recall'() {
       const p = pendingSend; if (!p) return;
+      countClaim(p);
       if (navigator.canShare && navigator.canShare({ files: [p.file] })) {
         navigator.share({ files: [p.file], title: p.filename }).then(() => askIfRecallSent(true))
           .catch((e) => { if (e && e.name !== 'AbortError') { downloadFile(p.file, p.filename); askIfRecallSent(true); } });
@@ -1557,12 +1615,12 @@
     'mark-recall-sent'() {
       if (!pendingSend) return;
       const now = new Date().toISOString();
-      pendingSend.shifts.forEach((s) => { const x = state.shifts.find((y) => y.id === s.id); if (x) Object.assign(x, { sentAt: now, sentUnit: pendingSend.unit, lateReason: pendingSend.lateReason }); });
+      pendingSend.shifts.forEach((s) => { const x = state.shifts.find((y) => y.id === s.id); if (x) Object.assign(x, { sentAt: now, paidAt: null, sentUnit: pendingSend.unit, lateReason: pendingSend.lateReason }); });
       pendingSend = null; save(); closeSheet(); render(); toast('Marked as sent');
     },
     'unsend-shift'(el) {
       const s = state.shifts.find((x) => x.id === el.dataset.id);
-      if (s) { s.sentAt = null; save(); render(); toast('Marked as not sent'); }
+      if (s) { s.sentAt = null; s.paidAt = null; save(); render(); toast('Marked as not sent'); }
     },
     'edit-call'(el) {
       const c = state.calls.find((x) => x.id === el.dataset.id);
@@ -1617,6 +1675,22 @@
       if (!confirm('Remove your saved signature?')) return;
       delete state.settings.signature; save(); render();
     },
+    'go-payslip'() { route = { tab: 'payslip' }; render(); window.scrollTo(0, 0); },
+    'toggle-claim-paid'(el) {
+      const c = sentClaims().find((x) => x.sentAt === el.dataset.sent); if (!c) return;
+      const paidAt = c.paidAt ? null : new Date().toISOString();
+      c.shifts.forEach((s) => { s.paidAt = paidAt; });
+      save(); render(); toast(paidAt ? 'Marked as paid' : 'Marked as not paid');
+    },
+    // The questions are in the Overtime app, which comes back to Settings here when they're done.
+    'add-hospital'() {
+      try {
+        const all = JSON.parse(localStorage.getItem('overtime-log-v1')) || {};
+        all.settings = { ...all.settings, addHospital: window.Hospitals.newRequest() };
+        localStorage.setItem('overtime-log-v1', JSON.stringify(all));
+        location.href = '../';
+      } catch { toast('Could not save — phone storage is full'); }
+    },
     'go-history'() { route = { tab: 'history' }; render(); window.scrollTo(0, 0); },
     'open-shift'(el) { route = { tab: 'history', shiftId: el.dataset.id }; render(); window.scrollTo(0, 0); },
     'edit-shift'(el) { const s = state.shifts.find((x) => x.id === el.dataset.id); if (s) shiftForm(s); },
@@ -1630,6 +1704,7 @@
     'shift-pdf'(el) { const s = state.shifts.find((x) => x.id === el.dataset.id); if (s) makePdf([s]); },
     'range-pdf'() { rangeForm(); },
     back() {
+      if (route.tab === 'payslip') { route = { tab: 'home' }; render(); return; }
       // Back to the Main menu: from now on the app opens there again.
       if (EMBED && !route.shiftId) { try { localStorage.setItem('ot-last-section', 'menu'); } catch {} location.href = '../?menu'; return; }
       route.shiftId = null; render();
@@ -1658,6 +1733,7 @@
     },
     restore() { $('#restore-file').click(); },
     wipe() {
+      if (EMBED) { if (window.Hospitals.eraseEverything()) location.replace('../'); return; }
       if (!confirm('Erase ALL on-call periods, calls and details from this phone?')) return;
       if (!confirm('Are you sure? This cannot be undone.')) return;
       state = { settings: {}, shifts: [], calls: [] }; save(); welcomeStep = 0; render(); toast('All data erased');
@@ -1715,6 +1791,8 @@
       if (ot.onboarded || st.name) st.onboarded = true;
       save();
     } catch {}
+    // Back from asking for a hospital to be added.
+    if (isMonash() && /[?&]settings\b/.test(location.search)) { route = { tab: 'settings', shiftId: null }; history.replaceState(null, '', location.pathname); }
     // "Start on-call shift" on the Main menu starts the period straight away.
     if (new URLSearchParams(location.search).get('start') === '1') {
       if (state.settings.onboarded && !activeShift()) {

@@ -19,15 +19,18 @@
 <script>
   // Reopen on the on-call screen while on call, or if that's where they were last, unless this year's 1 Feb welcome is due.
   try {
+    // Part-way through asking for a hospital to be added: stay here to finish it.
+    var ah = (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {};
+    var adding = !!(ah.onboarded && ah.addHospital && Date.now() - (ah.addHospital.at || 0) < 36e5);
     var onNow = ((JSON.parse(localStorage.getItem('oncall-log-v1')) || {}).shifts || []).some(function (s) { return !s.end || (new Date(s.end) > new Date() && new Date(s.start) <= new Date()); });
-    if ((onNow || localStorage.getItem('ot-last-section') === 'oncall') && !/[?&](menu|settings)\b/.test(location.search)) {
+    if (!adding && (onNow || localStorage.getItem('ot-last-section') === 'oncall') && !/[?&](menu|settings)\b/.test(location.search)) {
       var st = (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {}, d = new Date();
       var cy = d.getMonth() >= 1 ? d.getFullYear() : d.getFullYear() - 1;
       if (/^reg/.test(st.level || '') && !(cy >= 2027 && (st.yearGreeted || 0) < cy)) location.replace('oncall/');
     }
     // Monash Health doctors only use the on-call section.
     var ws = ((JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {});
-    if (ws.workplace === 'monash' && ws.onboarded) location.replace('oncall/');
+    if (!adding && ws.workplace === 'monash' && ws.onboarded) location.replace('oncall/');
     // The on-call section's Settings tab opens the one Settings page here.
     window.OT_OPEN_SETTINGS = /[?&]settings\b/.test(location.search);
     if (/[?&](menu|settings)\b/.test(location.search)) history.replaceState(null, '', location.pathname);
@@ -77,7 +80,9 @@
 
 <script src="../vendor/pdf-lib.min.js"></script>
 <script src="../vendor/qrcode.js"></script>
+<script src="contact.js"></script>
 <script src="hospital.js"></script>
+<script src="usage.js"></script>
 <script src="app.js"></script>
 <script data-goatcounter="https://zakdoherty.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </body>
