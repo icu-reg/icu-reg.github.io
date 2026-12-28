@@ -903,11 +903,7 @@
         <p class="small muted" style="margin:10px 0 12px">They scan this with their iPhone camera, or you send them the link.</p>
         <button class="btn soft" data-act="share-app">Send the link</button>
       </div>
-      <h2 class="section-title">Feedback</h2>
-      <div class="card">
-        <p class="small muted" style="margin-bottom:12px">Something not working, or an idea to make claiming easier?</p>
-        <a class="btn soft" href="${feedbackLink()}">Suggest a change or report a problem</a>
-      </div>
+      ${window.CONTACT.feedbackCard()}
       <h2 class="section-title">Backup</h2>
       <div class="card">
         <p class="small muted" style="margin-bottom:12px">${isRegistrar() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Your name, signature and claim details are stored only on this phone.</p>
@@ -971,7 +967,6 @@
       <p class="note" style="margin-bottom:16px">⚠️ <b>Don’t forget to attach your forms.</b> Your hospital can’t be added without at least one.</p>
       <button class="btn outline" data-act="ah-done">Done</button></div>`;
   }
-  const feedbackLink = () => window.CONTACT.feedbackLink();
 
   // Setting up a second hospital: the first one is put away, and the hospital is already chosen.
   const firstHospital = () => Hospitals.others().find(Hospitals.saved);

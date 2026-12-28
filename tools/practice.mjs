@@ -1,5 +1,5 @@
 // Builds one self-contained practice copy of Vic Claims: node tools/practice.mjs <output.html>
-// Made-up details, kept in memory only. Nothing is saved, counted or emailed. contact.js is left out on purpose.
+// Made-up details, kept in memory only. Nothing is saved, counted or emailed. The contact address is swapped for a made-up one.
 import { readFileSync as rd, writeFileSync } from 'node:fs';
 const root = new URL('../', import.meta.url);
 const text = (p) => rd(new URL(p, root), 'utf8');
@@ -21,7 +21,7 @@ function page(file, base) {
       const p = new URL(h, new URL(base, root)).pathname.slice(root.pathname.length);
       if (/usage\.js$/.test(p)) return '<script>window.Usage = { claim() {}, registered() {} };</script>';
       if (/screen\.js$/.test(p)) return '';
-      if (/contact\.js$/.test(p)) return `<script>window.CONTACT = { email: 'practice@example.com', feedbackLink: () => 'mailto:practice@example.com' };</script>`;
+      if (/contact\.js$/.test(p)) return `<script>${safe(adapt(text(p)).replace(/[\w.]+@gmail\.com/g, 'practice@example.com'))}</script>`;
       return `<script>${safe(p.startsWith('vendor/') ? text(p) : adapt(text(p)))}</script>`;
     })
     .replace('</head>', () => `<style>${CSS}</style></head>`).replace('</body>', '<script>__bar();</script></body>');

@@ -519,11 +519,7 @@
         <p class="small muted" style="margin:10px 0 12px">They scan this with their iPhone camera, or you send them the link.</p>
         <button class="btn soft" data-act="share-app">Send the link</button>
       </div>
-      <h2 class="section-title">Feedback</h2>
-      <div class="card">
-        <p class="small muted" style="margin-bottom:12px">Something not working, or an idea to make claiming easier?</p>
-        <a class="btn soft" href="${esc(window.CONTACT.feedbackLink())}" style="text-decoration:none">Suggest a change or report a problem</a>
-      </div>
+      ${window.CONTACT.feedbackCard()}
       <h2 class="section-title">Backup</h2>
       <div class="card">
         ${window.Hospitals.others().some(window.Hospitals.saved) ? `<p class="small muted" style="margin-bottom:12px">This covers ${window.Hospitals.short(window.Hospitals.current())} only. Change hospital to back up the other one.</p>` : ''}
