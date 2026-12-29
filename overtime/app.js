@@ -45,7 +45,7 @@
 
   // Grampians Health: one form for overtime, phone calls and recalls (see grampians.js).
   const isGrampians = () => state.settings.workplace === 'grampians';
-  // Royal Melbourne: one form too, with its own reasons, signed by an authoriser before it goes to payroll (see rmh.js).
+  // Royal Melbourne: one form too, with its own reasons (see rmh.js).
   const isRmh = () => state.settings.workplace === 'rmh';
   const isCombined = () => isGrampians() || isRmh();
   const reasons = () => (isRmh() ? window.Rmh.REASONS : ALFRED_REASONS);
@@ -910,7 +910,7 @@
       <p class="muted small" style="margin:-6px 4px 0">Rates from the AMA Victoria Doctors in Training Agreement 2022–2026 (as at ${RATES_FROM}) plus the 6% MOU increase. Each day: first 2 hours at 150%, then 200%.</p>
       ${isRegistrar() ? onCallSettings() : ''}
       <h2 class="section-title">Email</h2>
-      ${f('emailTo', isRmh() ? 'Who authorises your claims' : 'Send claims to', `type="email" inputmode="email" autocapitalize="off" placeholder="${isRmh() ? 'Their email address' : isGrampians() ? GRAMPIANS_TO : DEFAULT_TO}"`)}
+      ${f('emailTo', 'Send claims to', `type="email" inputmode="email" autocapitalize="off" placeholder="${usualTo()}"`)}
       <h2 class="section-title">Signature</h2>
       <div class="card center">
         ${st.signature ? `<img class="sigpreview" src="${esc(st.signature)}" alt="Your signature">
@@ -1282,18 +1282,14 @@
       ? `Hello - please see the attached ${kind} claim form${extra ? `.\n\n${extra}\n\n` : ',\n\n'}Many thanks,\n${who}` : lateReason
       ? `Hello MWU - please see the attached overtime form.\n\nReason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.\n\nMany thanks,\n${who}`
       : `Hello MWU - please see the attached overtime form,\n\nMany thanks,\n${who}`;
-    // RMH: goes to the person authorising it first, who passes it on to payroll.
-    const due = claimDays(sorted, shifts).map(payPeriod).filter((p) => p.due > new Date())[0];
-    const authorise = `Hello - please see the attached ${kind} claim form for you to authorise.\n\nOnce signed, please send it to ${window.Rmh.PAY_TO}${due ? ` by ${dueText(due).replace(', 9am', ' at 9am')}` : ''}.\n\nMany thanks,\n${who}`;
     const filename = `${subject.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
-    return { subject, body, authorise, filename, range, total: t };
+    return { subject, body, filename, range, total: t };
   }
 
   // ---------- sending ----------
   let pendingSend = null;
-  const recipient = () => (isRmh() && !(pendingSend && pendingSend.typing) ? window.Rmh.PAY_TO
-    : (state.settings.emailTo || '').trim() || (isGrampians() ? GRAMPIANS_TO : DEFAULT_TO));
-  const bodyOf = (p) => (isRmh() && p.typing ? p.meta.authorise : p.meta.body);
+  const usualTo = () => (isRmh() ? window.Rmh.PAY_TO : isGrampians() ? GRAMPIANS_TO : DEFAULT_TO);
+  const recipient = () => (state.settings.emailTo || '').trim() || usualTo();
 
   // ---------- Grampians Health and Royal Melbourne: one claim for overtime and on call ----------
   const waitingOnCalls = () => {
@@ -1454,7 +1450,7 @@
   async function openSend(entries, unit = '', lateReason = '', shifts = []) {
     if (!entries.length && !shifts.length) { toast('Nothing to send'); return; }
     const meta = claimMeta(entries, lateReason, shifts);
-    pendingSend = { entries, shifts, meta, file: null, view: 'choose', failed: false, unit, lateReason, typing: isRmh() };
+    pendingSend = { entries, shifts, meta, file: null, view: 'choose', failed: false, unit, lateReason };
     openSheet('Claim form', '', null);
     renderSend();
     try {
@@ -1480,12 +1476,12 @@
       body.innerHTML = `${summary}
         <button type="button" class="btn outline preview-btn" data-act="preview-claim" ${wait}>Preview the form</button>
         <ol class="send-steps">
-          ${p.typing ? `<li><span class="n">1</span><label class="field" style="flex:1;margin:0"><span>${isRmh() ? 'Who authorises it? Their email (remembered)' : 'Send it to (remembered)'}</span>
+          ${p.typing ? `<li><span class="n">1</span><label class="field" style="flex:1;margin:0"><span>Send it to (remembered)</span>
             <input type="email" inputmode="email" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" data-setting="emailTo" value="${esc(state.settings.emailTo)}" placeholder="Email address"></label></li>`
             : `<li class="addr-step"><span class="n">1</span><div><b>Copy the email address</b></div>
             <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button>
             <span class="addr">${esc(recipient())}</span></li>`}
-          ${isCombined() ? `<li class="addr-other"><button type="button" class="link small" data-act="${p.typing ? 'usual-address' : 'type-address'}">${isRmh() ? (p.typing ? 'Send straight to payroll instead' : 'Send to the person authorising it') : p.typing ? `Use ${GRAMPIANS_TO}` : 'Type a different address'}</button></li>` : ''}
+          ${isCombined() ? `<li class="addr-other"><button type="button" class="link small" data-act="${p.typing ? 'usual-address' : 'type-address'}">${p.typing ? `Use ${usualTo()}` : 'Type a different address'}</button></li>` : ''}
           <li><span class="n">2</span><div><b>Open email</b></div>
             <button type="button" class="btn primary" data-act="share-claim" id="share-btn" ${wait}>${ready ? 'Open' : 'Wait…'}</button></li>
           <li><span class="n">3</span><div><b>Paste the address into “To”</b></div></li>
@@ -1537,7 +1533,7 @@
     copyText(recipient());
     countClaim(p);
     if (navigator.canShare && navigator.canShare({ files: [p.file] })) {
-      navigator.share({ files: [p.file], title: p.meta.subject, text: bodyOf(p) })
+      navigator.share({ files: [p.file], title: p.meta.subject, text: p.meta.body })
         .then(() => askIfSent())
         .catch((e) => { if (e && e.name !== 'AbortError') fallbackEmail(p); });
     } else {
@@ -1547,7 +1543,7 @@
   // Computers and browsers that cannot attach: save the PDF and open a pre-addressed email.
   function fallbackEmail(p) {
     download(p.file, p.meta.filename);
-    const url = `mailto:${encodeURIComponent(recipient())}?subject=${encodeURIComponent(p.meta.subject)}&body=${encodeURIComponent(bodyOf(p) + '\n\n(The claim form PDF has been saved to your downloads — please attach it.)')}`;
+    const url = `mailto:${encodeURIComponent(recipient())}?subject=${encodeURIComponent(p.meta.subject)}&body=${encodeURIComponent(p.meta.body + '\n\n(The claim form PDF has been saved to your downloads — please attach it.)')}`;
     setTimeout(() => { location.href = url; }, 400);
     setTimeout(askIfSent, 1200);
   }
@@ -1759,9 +1755,9 @@
         setTimeout(() => askIfSent(true), 800);
       }
     },
-    // Grampians: another site's address. RMH: whoever authorises the claim, or straight to payroll.
+    // Grampians and RMH: another address can be typed in as the claim is sent.
     'type-address'() { if (pendingSend) { pendingSend.typing = true; renderSend(); $('#sheet [data-setting=emailTo]')?.focus(); } },
-    'usual-address'() { if (pendingSend) { pendingSend.typing = false; if (!isRmh()) { state.settings.emailTo = ''; save(); } renderSend(); } },
+    'usual-address'() { if (pendingSend) { pendingSend.typing = false; state.settings.emailTo = ''; save(); renderSend(); } },
     'send-view'(el) { if (pendingSend) { pendingSend.view = el.dataset.view; renderSend(); } },
     'sent-form'(el) { const f = sentForms()[Number(el.dataset.i)]; if (f) openSentForm(f); },
     'toggle-paid'(el) {
