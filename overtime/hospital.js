@@ -26,7 +26,12 @@
   ]);
   // Grampians Health pay fortnights: one ran 4-17 August 2025 (a week out from the Alfred's).
   const GRAMPIANS_PERIOD_END = '2025-08-17';
-  const SHORT = { alfred: 'Alfred', monash: 'Monash Health', grampians: 'Grampians Health' };
+  // Royal Melbourne Hospital: the last day of any pay fortnight. Until it's filled in, RMH isn't offered.
+  const RMH_PERIOD_END = '';
+  if (RMH_PERIOD_END) { LIST.push(['rmh', 'Royal Melbourne Hospital']); PENDING.splice(PENDING.findIndex((h) => /Royal Melbourne/.test(h)), 1); }
+  // These have one form for overtime and on call, and their own pay fortnights.
+  const PERIOD_END = { grampians: GRAMPIANS_PERIOD_END, rmh: RMH_PERIOD_END };
+  const SHORT = { alfred: 'Alfred', monash: 'Monash Health', grampians: 'Grampians Health', rmh: 'Royal Melbourne' };
   const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const settings = () => (read(OT) || {}).settings || {};
   // People who set up before the app asked where they work are all at the Alfred.
@@ -38,7 +43,7 @@
   // Puts the hospital in use away and brings the other one out (or starts its setup). True if it worked.
   function switchTo(id) {
     const from = current();
-    if (id === from || !SHORT[id]) return false;
+    if (id === from || !LIST.some(([x]) => x === id)) return false;
     const before = [OT, OC, SECTION, SAVED + from, SAVED + id].map((k) => [k, localStorage.getItem(k)]);
     const put = (k, v) => { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); };
     try {
@@ -129,11 +134,19 @@
     calls.forEach((c) => { c.urn = ''; c.patient = ''; c.cleared = true; });
     return calls.length > 0;
   }
+  // RMH overtime can have a URN too.
+  function clearOldOvertime(ot) {
+    const list = ((ot && ot.entries) || []).filter((e) => e.urn && e.sentAt && Date.now() - new Date(e.sentAt) > 28 * 864e5);
+    list.forEach((e) => { e.urn = ''; });
+    return list.length > 0;
+  }
   try {
     const oc = read(OC);
     if (clearOldPatients(oc)) localStorage.setItem(OC, JSON.stringify(oc));
-    LIST.forEach(([id]) => { const kept = read(SAVED + id); if (kept && clearOldPatients(kept.oncall)) localStorage.setItem(SAVED + id, JSON.stringify(kept)); });
+    const ot = read(OT);
+    if (clearOldOvertime(ot)) localStorage.setItem(OT, JSON.stringify(ot));
+    LIST.forEach(([id]) => { const kept = read(SAVED + id); if (kept && [clearOldPatients(kept.oncall), clearOldOvertime(kept.overtime)].some(Boolean)) localStorage.setItem(SAVED + id, JSON.stringify(kept)); });
   } catch {}
 
-  window.Hospitals = { DISCLAIMER, GRAMPIANS_PERIOD_END, PUBLIC_HOLIDAYS, LIST, PENDING, paidInfo, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved, eraseEverything, newRequest };
+  window.Hospitals = { DISCLAIMER, PERIOD_END, PUBLIC_HOLIDAYS, LIST, PENDING, paidInfo, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved, eraseEverything, newRequest };
 })();

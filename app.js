@@ -47,8 +47,10 @@
   // Monash Health doctors use only the on-call section, so their details are edited here
   // and copied back to the Overtime app's settings, which the boot sync reads from.
   const isMonash = () => EMBED && otSettings().workplace === 'monash';
-  // Grampians Health has one form for overtime and on call, made in the Overtime app.
+  // Grampians Health and Royal Melbourne have one form for overtime and on call, made in the Overtime app.
   const isGrampians = () => EMBED && otSettings().workplace === 'grampians';
+  const isRmh = () => EMBED && otSettings().workplace === 'rmh';
+  const isCombined = () => isGrampians() || isRmh();
   function otSettings() { try { return (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {}; } catch { return {}; } }
   function pushDetailsToOvertime() {
     const all = JSON.parse(localStorage.getItem('overtime-log-v1')) || {};
@@ -307,7 +309,7 @@
     const line = (label, detail, amount) => (amount ? `<div class="payline"><span><b>${label}</b><small>${detail}</small></span><span>${money(amount)}</span></div>` : '');
     const h = (n) => `${Math.round(n * 100) / 100} h`;
     return `<p class="muted" style="margin:0 4px 14px">Look for these amounts on your payslip, then mark each claim as paid.</p>
-      ${waiting ? `<button class="btn soft" data-act="send-unsent" style="margin-bottom:16px">Create ${isGrampians() ? '' : 'recall '}claim form · ${waiting} on-call${waiting === 1 ? '' : 's'} not sent</button>` : ''}
+      ${waiting ? `<button class="btn soft" data-act="send-unsent" style="margin-bottom:16px">Create ${isCombined() ? '' : 'recall '}claim form · ${waiting} on-call${waiting === 1 ? '' : 's'} not sent</button>` : ''}
       ${claims.length ? claims.map((c) => {
         const t = { remotePay: 0, remoteHours: 0, physPay: 0, physHours: 0, carPay: 0, km: 0, allowance: 0, periods: 0, phDays: 0, total: 0 };
         c.shifts.forEach((s) => { const p = payFor(shiftCalls(s.id), s); Object.keys(t).forEach((k) => { t[k] += p[k]; }); });
@@ -342,7 +344,7 @@
           <button class="btn primary huge" data-act="start-shift">Start on-call</button>
         </section>
         ${sentClaims().some(unpaidTooLong) ? payslipButton() : ''}
-        ${EMBED && unsentShifts().length ? `<button class="btn soft" data-act="send-unsent">Create ${isGrampians() ? '' : 'recall '}claim form · ${unsentShifts().length} on-call${unsentShifts().length === 1 ? '' : 's'} not sent</button>` : ''}
+        ${EMBED && unsentShifts().length ? `<button class="btn soft" data-act="send-unsent">Create ${isCombined() ? '' : 'recall '}claim form · ${unsentShifts().length} on-call${unsentShifts().length === 1 ? '' : 's'} not sent</button>` : ''}
         ${last ? `<h2 class="section-title">Last on-call</h2>
         <div class="list"><button class="row" data-act="open-shift" data-id="${esc(last.id)}">
           <span class="body"><span class="line1">${esc(shiftRange(last))}</span>
@@ -372,7 +374,7 @@
   // Running totals of on-call pay: by pay fortnight (an on-call counts in the fortnight it started)
   // and for the clinical year from 1 February.
   function fortnightStart(d) {
-    const known = isGrampians() && (otSettings().periodEnd || window.Hospitals.GRAMPIANS_PERIOD_END);
+    const known = isCombined() && (otSettings().periodEnd || window.Hospitals.PERIOD_END[otSettings().workplace]);
     const anchor = known ? new Date(known + 'T00:00') : new Date(2026, 10, 16), x = new Date(d); x.setHours(12, 0, 0, 0);
     if (known) anchor.setDate(anchor.getDate() + 1);
     const k = Math.floor(Math.round((x - anchor) / 864e5) / 14);
@@ -433,7 +435,7 @@
             <span class="line2">${n} call${n === 1 ? '' : 's'}${s.end ? ' · ' + fmtDur(new Date(s.end) - new Date(s.start)) : ''}${s.paidAt ? ' · ✓ paid' : s.sentAt ? ' · ✓ sent' : ''}</span>
           </span><span class="chev" aria-hidden="true">›</span></button>`;
       }).join('')}</div>
-      <button class="btn soft" data-act="range-pdf">${isGrampians() ? 'Claim' : 'Recall'} form for a date range</button>
+      <button class="btn soft" data-act="range-pdf">${isCombined() ? 'Claim' : 'Recall'} form for a date range</button>
       ${earningsCard()}`;
   }
 
@@ -448,8 +450,8 @@
         <p class="muted">${calls.length} call${calls.length === 1 ? '' : 's'}${recalls ? ` · ${recalls} recall${recalls === 1 ? '' : 's'}` : ''}${
           isLive(s) ? ' · still active' : ' · ' + fmtDur(new Date(s.end) - new Date(s.start))}</p>
         <div style="margin-top:16px">
-          ${s.sentAt ? `<p class="sent-tag">✓ ${isGrampians() ? 'Claim' : 'Recall'} form sent ${esc(fmtDate(s.sentAt))}${EMBED ? ` · <button class="link small" data-act="unsend-shift" data-id="${esc(id)}">Undo</button>` : ''}</p>` : ''}
-          <button class="btn primary" data-act="shift-pdf" data-id="${esc(id)}">${isGrampians() ? 'Create claim form' : EMBED ? 'Create recall claim form' : 'Create recall form (PDF)'}</button>
+          ${s.sentAt ? `<p class="sent-tag">✓ ${isCombined() ? 'Claim' : 'Recall'} form sent ${esc(fmtDate(s.sentAt))}${EMBED ? ` · <button class="link small" data-act="unsend-shift" data-id="${esc(id)}">Undo</button>` : ''}</p>` : ''}
+          <button class="btn primary" data-act="shift-pdf" data-id="${esc(id)}">${isCombined() ? 'Create claim form' : EMBED ? 'Create recall claim form' : 'Create recall form (PDF)'}</button>
           <div class="btn-row" style="margin-top:10px">
             <button class="btn soft" data-act="new-call" data-shift="${esc(id)}">+ Add call</button>
             <button class="btn outline" data-act="edit-shift" data-id="${esc(id)}">Edit times</button>
@@ -820,8 +822,10 @@
       </div>
       <details class="more" ${c.reason || c.notes ? 'open' : ''}>
         <summary>${isNew ? 'Reason &amp; notes' : 'Reason, notes &amp; delete'}</summary>
-        <label class="cf-field"><span>${isGrampians() ? 'Description on the form (optional)' : 'Reason (added under the URN on the form)'}</span>
+        <label class="cf-field"><span>${isRmh() ? 'Comment on the form (hospital, if not an RMH patient)' : isGrampians() ? 'Description on the form (optional)' : 'Reason (added under the URN on the form)'}</span>
           <input name="reason" value="${esc(c.reason)}" autocomplete="off" placeholder="${isGrampians() ? (c.type === 'recall' ? 'Return to hospital' : 'Phone advice') : 'e.g. which external hospital'}"></label>
+        ${isRmh() ? `<label class="cf-field"><span>Reason code on the form</span>
+          <select name="code"><option value="">Usual for this type of call</option>${Object.entries(window.Rmh.RECALL).map(([n, t]) => `<option value="${n}" ${String(c.code || '') === n ? 'selected' : ''}>${n}. ${t}</option>`).join('')}</select></label>` : ''}
         <label class="cf-field"><span>Private notes (never on the form)</span>
           <input name="notes" value="${esc(c.notes)}" autocomplete="off"></label>
         ${isNew ? '' : `<button type="button" class="btn danger" data-act="delete-call" data-id="${esc(c.id)}">Delete this call</button>`}
@@ -852,6 +856,7 @@
         type: TYPES[d.type] ? d.type : 'phone',
         from: d.from.trim(),
         reason: d.reason.trim(),
+        ...('code' in d ? { code: d.code } : {}),
         duration: physical ? spanMins(d.leftHome, d.backHome) : d.duration.trim() ? Math.max(0, parseInt(d.duration, 10) || 0) : '',
         notes: d.notes.trim(),
       };
@@ -884,7 +889,7 @@
     cw = { shiftId, back: { ...route }, step: 'type', hist: [], type: '',
       ago: null, time: toHM(Date.now()), manualTime: false,
       duration: '', manualDur: false, manualHome: '', leftHome: '', backHome: '', kmTo: lastPhys.kmTo ?? '', kmFrom: lastPhys.kmFrom ?? '',
-      from: '', otherFrom: false, reason: '', urn: '', patient: '', savedId: null,
+      from: '', otherFrom: false, why: '', otherWhy: false, code: '', reason: '', urn: '', patient: '', savedId: null,
       day: shiftDays(shift).length && !isOver(shift) ? dayKey(new Date()) : '' };
     render(); window.scrollTo(0, 0); $('#view').scrollTop = 0;
   }
@@ -908,7 +913,7 @@
     return bits.join(' · ');
   }
   function callWizView() {
-    const steps = CW_STEPS[cw.type || 'phone'];
+    const steps = CW_STEPS[cw.type || 'phone'].flatMap((s) => (s === 'km' && isRmh() ? ['km', 'why'] : [s]));
     const pos = cw.step === 'hospital' ? steps.indexOf('from') : steps.indexOf(cw.step);
     const head = (q) => `<div class="wiz-head">
         <button class="link" data-act="cw-back">‹ ${cw.step === 'type' ? 'Cancel' : 'Back'}</button>
@@ -989,8 +994,17 @@
           <label class="field"><span>Km back home</span><input class="big-input" data-cw="kmFrom" value="${esc(cw.kmFrom)}" inputmode="decimal" placeholder="km"></label>
         </div>
         <p class="center muted small" id="cw-km-note">${km ? `${km} km × ${money(rate)} = ${money(km * rate)} car allowance` : 'Used for the car allowance.'}</p>
-        ${isGrampians() ? '<p class="center muted small" style="margin-top:6px">The form has no box for travel, so this goes in your email.</p>' : ''}
+        ${isCombined() ? `<p class="center muted small" style="margin-top:6px">${isRmh() ? 'This goes in the form’s Comments box.' : 'The form has no box for travel, so this goes in your email.'}</p>` : ''}
         ${next('cw-km-next')}`;
+    }
+    if (cw.step === 'why') {
+      if (cw.otherWhy) {
+        return `${head('Why did you go in?')}
+          <input class="big-input" data-cw="why" value="${esc(cw.why)}" maxlength="50" autocomplete="off" placeholder="Goes on the form" aria-label="Why you went in">
+          ${next('cw-why-typed')}`;
+      }
+      return `${head('Why did you go in?')}
+        <div class="choices">${['2', '3'].map((n) => opt('cw-why', `data-code="${n}"`, window.Rmh.RECALL[n])).join('')}${opt('cw-other-why', '', 'Other')}</div>`;
     }
     if (cw.step === 'from') {
       if (cw.otherFrom) {
@@ -1045,7 +1059,8 @@
     const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return n >= 0 ? Math.round(n * 10) / 10 : ''; };
     const recall = cw.type === 'recall';
     const call = { id: uid(), shiftId: cw.shiftId, time, type: recall ? 'recall' : 'phone',
-      urn: cw.urn.trim().toUpperCase(), patient: cw.patient.trim().toUpperCase(), from: cw.from.trim(), reason: cw.reason.trim(),
+      urn: cw.urn.trim().toUpperCase(), patient: cw.patient.trim().toUpperCase(), from: cw.from.trim(), reason: [cw.reason, recall ? cw.why : ''].map((x) => x.trim()).filter(Boolean).join(', '),
+      ...(recall && cw.code ? { code: cw.code } : {}),
       duration: recall ? spanMins(cw.leftHome, cw.backHome) : (parseInt(cw.duration, 10) || ''), notes: '', travel: '',
       kmTo: recall ? num(cw.kmTo) : '', kmFrom: recall ? num(cw.kmFrom) : '', leftHome: recall ? cw.leftHome : '', backHome: recall ? cw.backHome : '' };
     state.calls.push(call); save();
@@ -1101,7 +1116,10 @@
       if (spanMins(cw.leftHome, cw.backHome) > 16 * 60) { toast('Over 16 hours — check the times'); return; }
       cwGo('km');
     },
-    'cw-km-next'() { cwGo('from'); },
+    'cw-km-next'() { cwGo(isRmh() ? 'why' : 'from'); },
+    'cw-why'(el) { cw.code = el.dataset.code; cw.why = ''; cw.otherWhy = false; cwGo('from'); },
+    'cw-other-why'() { cw.otherWhy = true; render(); setTimeout(() => $('[data-cw=why]')?.focus(), 50); },
+    'cw-why-typed'() { if (!cw.why.trim()) { toast('Enter why you went in'); return; } cw.code = '4'; cwGo('from'); },
     'cw-from'(el) {
       cw.from = el.dataset.from; cw.otherFrom = false;
       if (cw.from === 'External hospital' && !isGrampians()) { cwGo('hospital'); return; }
@@ -1115,6 +1133,7 @@
       if (cw.step === 'time' && cw.manualTime) { cw.manualTime = false; render(); return; }
       if ((cw.step === 'left' || cw.step === 'back') && cw.manualHome === cw.step) { cw.manualHome = ''; render(); return; }
       if (cw.step === 'dur' && cw.manualDur) { cw.manualDur = false; render(); return; }
+      if (cw.step === 'why' && cw.otherWhy) { cw.otherWhy = false; render(); return; }
       if (cw.step === 'from' && cw.otherFrom) { cw.otherFrom = false; render(); return; }
       if (!cw.hist.length) { route = cw.back; cw = null; render(); return; }
       cw.step = cw.hist.pop(); render();
@@ -1205,7 +1224,7 @@
   function rangeForm() {
     const to = new Date();
     const from = new Date(Date.now() - 13 * 864e5);
-    const html = `<p class="muted small" style="margin:0 4px 14px">Makes one ${isGrampians() ? 'claim' : 'recall'} form covering every on-call period that started between these dates — handy for a pay fortnight.</p>
+    const html = `<p class="muted small" style="margin:0 4px 14px">Makes one ${isCombined() ? 'claim' : 'recall'} form covering every on-call period that started between these dates — handy for a pay fortnight.</p>
       <div class="two">
         <label class="field"><span>From</span><input type="date" name="from" value="${toDateInput(from)}" required></label>
         <label class="field"><span>To</span><input type="date" name="to" value="${toDateInput(to)}" required></label>
@@ -1405,8 +1424,8 @@
   }
   // Inside Overtime the recall form goes through the same steps as an overtime claim.
   function makePdf(shifts) {
-    if (isGrampians()) {
-      if (!shifts.some((s) => shiftCalls(s.id).length)) { toast('No calls to put on the form'); return; }
+    if (isCombined()) {
+      if (!ticksOnCall() && !shifts.some((s) => shiftCalls(s.id).length)) { toast('No calls to put on the form'); return; }
       // Not sent yet: everything waiting goes on the one form, overtime included. Otherwise just what was picked.
       const waiting = unsentShifts();
       location.href = `../?claim=${shifts.length === 1 && waiting.includes(shifts[0]) ? 'all' : shifts.map((s) => s.id).join(',')}`; return;
@@ -1432,7 +1451,9 @@
   const isLateShift = (s) => Date.now() > claimDue(s.start).getTime();
   const dueText = (d) => `${d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })}, 9am`;
   // Finished on-call periods with calls on them that haven't been sent yet.
-  const unsentShifts = () => state.shifts.filter((s) => isOver(s) && !s.sentAt && shiftCalls(s.id).length)
+  // RMH on-calls that aren't in RosterOn are ticked on the form, so they count even without a call.
+  const ticksOnCall = () => isRmh() && otSettings().rosterOn === 'no';
+  const unsentShifts = () => state.shifts.filter((s) => isOver(s) && !s.sentAt && (ticksOnCall() || shiftCalls(s.id).length))
     .sort((a, b) => a.start.localeCompare(b.start));
   let pendingSend = null;
   // Adds one to the anonymous total of claims made (see usage.js).
@@ -1608,7 +1629,7 @@
     },
     'new-call'(el) { if (EMBED) startCallWiz(el.dataset.shift); else callForm(el.dataset.shift, null); },
     ...cwActions,
-    'send-unsent'() { if (isGrampians()) { location.href = '../?claim=all'; return; } const u = unsentShifts(); if (u.length) makePdf(u); },
+    'send-unsent'() { if (isCombined()) { location.href = '../?claim=all'; return; } const u = unsentShifts(); if (u.length) makePdf(u); },
     'pick-unit'(el) { const i = $('#sheet-form [name=unit]'); if (i) i.value = el.dataset.unit; },
     'send-view'(el) { if (pendingSend) { pendingSend.view = el.dataset.view; renderRecallSend(); } },
     'copy-to'() {

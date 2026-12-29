@@ -3,7 +3,7 @@
   'use strict';
 
   const KEY = 'overtime-log-v1';
-  const formUrl = () => (isGrampians() ? 'form/grampians-claim.pdf' : 'form/unrostered-overtime-claim.pdf');
+  const formUrl = () => ({ grampians: 'form/grampians-claim.pdf', rmh: 'form/rmh-claim.pdf' }[state.settings.workplace] || 'form/unrostered-overtime-claim.pdf');
   const DEFAULT_TO = 'medicalrosters@alfred.org.au';
   const GRAMPIANS_TO = 'MedWorkBallarat@gh.org.au';
   const ROWS_PER_FORM = 6;
@@ -29,7 +29,7 @@
   const level = (id) => LEVELS.find((l) => l[0] === id);
 
   // Endorsed reasons, as numbered on the Alfred Health Unrostered Overtime Claim Form.
-  const REASONS = {
+  const ALFRED_REASONS = {
     1: { short: 'Sick leave cover', desc: "Sick or unplanned absence", long: 'Covering JMS sick leave or another unscheduled absence', approval: false },
     2: { short: 'Deteriorating patient', desc: "MET, Code Blue, ICU transfer", long: 'Clinically deteriorating patient (MET, Code Blue, ICU transfer, urgent family meeting)', approval: true },
     3: { short: 'Ward round / theatre', desc: "Early or late, consultant asked", long: 'Early or late ward round, theatre list or clinic requested by the consultant', approval: true },
@@ -39,12 +39,17 @@
   };
 
   // A day can have more than one reason; they are stored together as "1,2".
-  const reasonsOf = (x) => String(x || '').split(',').map((r) => r.trim()).filter((r) => REASONS[r]).sort();
+  const reasonsOf = (x) => String(x || '').split(',').map((r) => r.trim()).filter((r) => reasons()[r]).sort();
   const reasonText = (x) => reasonsOf(x).join(', ');
-  const hasOther = (x) => reasonsOf(x).includes('6');
+  const hasOther = (x) => reasonsOf(x).includes(otherNo());
 
   // Grampians Health: one form for overtime, phone calls and recalls (see grampians.js).
   const isGrampians = () => state.settings.workplace === 'grampians';
+  // Royal Melbourne: one form too, with its own reasons, signed by an authoriser before it goes to payroll (see rmh.js).
+  const isRmh = () => state.settings.workplace === 'rmh';
+  const isCombined = () => isGrampians() || isRmh();
+  const reasons = () => (isRmh() ? window.Rmh.REASONS : ALFRED_REASONS);
+  const otherNo = () => (isRmh() ? '5' : '6');
 
   // ---------- state ----------
   let state = load();
@@ -128,8 +133,8 @@
   const PAY_ANCHOR = '2026-11-16';
   function payPeriod(date) {
     const a = parseDate(PAY_ANCHOR);
-    // Grampians has its own fortnights; a date changed on the claim form takes over from the built-in one.
-    if (isGrampians()) { a.setTime(parseDate(state.settings.periodEnd || Hospitals.GRAMPIANS_PERIOD_END)); a.setDate(a.getDate() + 1); }
+    // Grampians and Royal Melbourne have their own fortnights; a date changed on the claim form takes over from the built-in one.
+    if (isCombined()) { a.setTime(parseDate(state.settings.periodEnd || Hospitals.PERIOD_END[state.settings.workplace])); a.setDate(a.getDate() + 1); }
     const d = parseDate(date);
     const k = Math.floor(Math.round((d - a) / 864e5) / 14);
     const start = new Date(a); start.setDate(a.getDate() + k * 14);
@@ -172,8 +177,8 @@
   // One line describing an entry in lists.
   const entrySummary = (e) => (isTeaching(e)
     ? `${KINDS[e.kind]}${e.kind === 'unprovided' ? ' (100%)' : ''}${e.teaching ? `: ${e.teaching}` : ''}`
-    : `${e.kind === 'early' ? 'Early start · ' : ''}${isGrampians() ? reasonNames(e) : `reason ${reasonText(e.reason)}`}`);
-  const reasonNames = (e) => reasonsOf(e.reason).map((n) => (n === '6' && e.details ? e.details : REASONS[n].short)).join(', ');
+    : `${e.kind === 'early' ? 'Early start · ' : ''}${isCombined() ? reasonNames(e) : `reason ${reasonText(e.reason)}`}`);
+  const reasonNames = (e) => reasonsOf(e.reason).map((n) => (n === otherNo() && e.details ? e.details : reasons()[n].short)).join(', ');
 
   let toastTimer;
   function toast(msg) {
@@ -308,7 +313,7 @@
   function newWiz() {
     return {
       step: 0, hist: [], kind: '', teaching: '', whyNot: '',
-      date: '', start: state.settings.lastStart || '17:00', finish: '', reason: '', details: '', loggedId: null,
+      date: '', start: state.settings.lastStart || '17:00', finish: '', reason: '', details: '', urn: '', loggedId: null,
     };
   }
 
@@ -342,7 +347,7 @@
     const first = [...u].sort((a, b) => claimDate(a).localeCompare(claimDate(b)))[0];
     const p = payPeriod(claimDate(first));
     if (u.some(isLate)) {
-      return `<p class="deadline late">Overdue — days from ${esc(periodText(p))} were due ${esc(dueText(p))}. Send them now; you’ll be asked for a reason.</p>`;
+      return `<p class="deadline late">Overdue — days from ${esc(periodText(p))} were due ${esc(dueText(p))}. Send them now; ${isRmh() ? 'they’ll be paid the following fortnight' : 'you’ll be asked for a reason'}.</p>`;
     }
     const hoursLeft = (p.due - Date.now()) / 36e5;
     return `<p class="deadline ${hoursLeft < 72 ? 'soon' : ''}">Pay period ${esc(periodText(p))} · claims due <b>${esc(dueText(p))}</b></p>`;
@@ -549,10 +554,12 @@
     if (w.step === 4) {
       const picked = reasonsOf(w.reason);
       return `${head(4, teaching ? 'What were you doing clinically?' : 'Reason for overtime?')}
-        <p class="muted small" style="margin:-8px 4px 10px">Tap all that apply.${teaching && !isGrampians() ? ' The form lists teaching claims as reason 6 (Other).' : ''}</p>
-        <div class="choices">${Object.entries(REASONS).map(([n, r]) => `<button class="choice reason-choice ${picked.includes(n) ? 'on' : ''}" data-act="wiz-reason" data-reason="${n}" aria-pressed="${picked.includes(n)}">
+        <p class="muted small" style="margin:-8px 4px 10px">Tap all that apply.${teaching && !isGrampians() ? ` The form lists teaching claims as reason ${otherNo()} (Other).` : ''}</p>
+        <div class="choices">${Object.entries(reasons()).map(([n, r]) => `<button class="choice reason-choice ${picked.includes(n) ? 'on' : ''}" data-act="wiz-reason" data-reason="${n}" aria-pressed="${picked.includes(n)}">
           <b class="num">${picked.includes(n) ? '✓' : n}</b><span><b>${esc(r.short)}</b></span></button>`).join('')}</div>
-        ${picked.includes('6') ? `<input class="big-input" data-wiz="details" value="${esc(w.details)}" maxlength="60" placeholder="Please specify “Other” (goes on the form)" aria-label="Please specify">` : ''}
+        ${picked.includes(otherNo()) ? `<input class="big-input" data-wiz="details" value="${esc(w.details)}" maxlength="60" placeholder="Please specify “Other” (goes on the form)" aria-label="Please specify">` : ''}
+        ${isRmh() && picked.length ? `<input class="big-input urn" style="margin-top:10px" data-wiz="urn" value="${esc(w.urn)}" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Patient UR (optional)" aria-label="Patient UR number">
+        <p class="muted small" style="margin:8px 4px 0">RMH asks for it with emergencies, transfers, admissions, discharges, clinics and theatre.</p>` : ''}
         ${picked.length ? foot(`<button class="btn primary huge" data-act="wiz-log">${teaching ? 'Log this teaching time' : `Log this day${picked.length > 1 ? ` · reasons ${picked.join(', ')}` : ''}`}</button>`) : ''}`;
     }
     // step 5: logged (a teaching log can create an overtime claim and a held "not provided" claim)
@@ -686,6 +693,7 @@
       if (overtime) {
         const entry = { id: uid(), kind, ...base, reason: reasonsOf(wiz.reason).join(','), details: hasOther(wiz.reason) ? wiz.details.trim() : '' };
         if (teaching) entry.teaching = wiz.teaching.trim();
+        if (isRmh()) entry.urn = String(wiz.urn || '').trim().toUpperCase();
         made.push(entry);
       }
       // Teaching not rescheduled: a separate claim at the ordinary rate, held for 4 weeks.
@@ -716,11 +724,12 @@
       <input type="hidden" name="kind" value="${esc(e.kind || 'late')}">
       <div class="result" id="result"></div>
       <div class="ot-field" ${e.kind === 'unprovided' ? 'hidden' : ''}><span>${isTeaching(e) ? 'Clinical work (tap all that apply)' : 'Reasons (tap all that apply)'}</span>
-        <div class="reason-chips">${Object.entries(REASONS).map(([n, r]) => `<button type="button" class="chip ${reasonsOf(e.reason).includes(n) ? 'on' : ''}" data-act="edit-reason" data-reason="${n}">${n}. ${esc(r.short)}</button>`).join('')}</div>
+        <div class="reason-chips">${Object.entries(reasons()).map(([n, r]) => `<button type="button" class="chip ${reasonsOf(e.reason).includes(n) ? 'on' : ''}" data-act="edit-reason" data-reason="${n}">${n}. ${esc(r.short)}</button>`).join('')}</div>
         <input type="hidden" name="reason" value="${esc(reasonsOf(e.reason).join(','))}"></div>
       <input name="details" id="details-input" value="${esc(e.details)}" autocomplete="off" maxlength="60" placeholder="Please specify (for Other)" aria-label="Please specify">
+      ${isRmh() && e.kind !== 'unprovided' ? `<label class="ot-field"><span>Patient UR number (optional)</span><input name="urn" value="${esc(e.urn)}" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false"></label>` : ''}
       ${e.kind === 'unprovided' ? '' : `<label class="check"><input type="checkbox" name="ph" ${isPublicHoliday(e) ? 'checked' : ''}><span>Public holiday (paid at 250%)</span></label>`}
-      <label class="ot-field" ${isGrampians() ? 'hidden' : ''}><span>COVID related</span>
+      <label class="ot-field" ${isCombined() ? 'hidden' : ''}><span>COVID related</span>
         <select name="covid"><option ${e.covid !== 'Yes' ? 'selected' : ''}>No</option><option ${e.covid === 'Yes' ? 'selected' : ''}>Yes</option></select></label>`;
   }
 
@@ -849,11 +858,11 @@
         <button type="button" class="choice home-choice save-later" data-act="save-past" disabled><b>Save / share PDF</b></button>
       </div>
       <p class="muted small center" style="margin-top:10px">Rebuilt from your saved days and current details.</p>`, null);
-    const shifts = isGrampians() ? onCallData().shifts.filter((s) => s.sentAt === f.sentAt) : [];
+    const shifts = isCombined() ? onCallData().shifts.filter((s) => s.sentAt === f.sentAt) : [];
     const meta = claimMeta(f.entries, lateReason, shifts);
     pendingSend = { entries: f.entries, meta, file: null, view: 'past', unit, lateReason };
     try {
-      const bytes = await (isGrampians() ? buildGrampiansPdf(f.entries, shifts, unit, isoDate(f.sentAt)) : buildPdf(f.entries, unit));
+      const bytes = await (isCombined() ? buildCombinedPdf(f.entries, shifts, unit, isoDate(f.sentAt)) : buildPdf(f.entries, unit));
       if (!pendingSend || pendingSend.meta !== meta) return;
       pendingSend.file = new File([bytes], meta.filename, { type: 'application/pdf' });
       document.querySelectorAll('#past-view, [data-act=save-past]').forEach((b) => { b.disabled = false; });
@@ -881,8 +890,10 @@
       ${sel('multiplier', 'Overtime rate for remote recall', [['1.5', 'Time and a half (1.5×)'], ['2', 'Double time (2×)']])}
       <label class="field"><span>Your own hourly rate for on call (optional, overrides level)</span>
         <input data-oncall="customRate" value="${esc(st.customRate)}" autocomplete="off" inputmode="decimal" placeholder="e.g. 63.33"></label>
-      ${isGrampians() ? '' : sel('cylinders', 'Car (for travel claims)', [['', 'Not set'], ['4', '4 cylinder'], ['6', '6 cylinder']])}
-      ${sel('engine', 'Car engine size (for the km allowance)', [['small', 'Engine under 3800cc — $0.95/km'], ['large', 'Engine 3800cc and over — $1.16/km']])}`;
+      ${isCombined() ? '' : sel('cylinders', 'Car (for travel claims)', [['', 'Not set'], ['4', '4 cylinder'], ['6', '6 cylinder']])}
+      ${sel('engine', 'Car engine size (for the km allowance)', [['small', 'Engine under 3800cc — $0.95/km'], ['large', 'Engine 3800cc and over — $1.16/km']])}
+      ${isRmh() ? `<label class="field"><span>Are your on-call shifts in RosterOn?</span>
+        <select data-setting="rosterOn"><option value="">Yes — leave them off the form</option><option value="no" ${state.settings.rosterOn === 'no' ? 'selected' : ''}>No — tick them on the form</option></select></label>` : ''}`;
   }
 
   function meView() {
@@ -899,7 +910,7 @@
       <p class="muted small" style="margin:-6px 4px 0">Rates from the AMA Victoria Doctors in Training Agreement 2022–2026 (as at ${RATES_FROM}) plus the 6% MOU increase. Each day: first 2 hours at 150%, then 200%.</p>
       ${isRegistrar() ? onCallSettings() : ''}
       <h2 class="section-title">Email</h2>
-      ${f('emailTo', 'Send claims to', `type="email" inputmode="email" autocapitalize="off" placeholder="${isGrampians() ? GRAMPIANS_TO : DEFAULT_TO}"`)}
+      ${f('emailTo', isRmh() ? 'Who authorises your claims' : 'Send claims to', `type="email" inputmode="email" autocapitalize="off" placeholder="${isRmh() ? 'Their email address' : isGrampians() ? GRAMPIANS_TO : DEFAULT_TO}"`)}
       <h2 class="section-title">Signature</h2>
       <div class="card center">
         ${st.signature ? `<img class="sigpreview" src="${esc(st.signature)}" alt="Your signature">
@@ -917,7 +928,7 @@
       ${window.CONTACT.feedbackCard()}
       <h2 class="section-title">Backup</h2>
       <div class="card">
-        <p class="small muted" style="margin-bottom:12px">${isRegistrar() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. Patient URNs and initials are cleared from this phone 4 weeks after you send the claim. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Your name, signature and claim details are stored only on this phone.</p>
+        <p class="small muted" style="margin-bottom:12px">${isRegistrar() || isRmh() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. Patient URNs and initials are cleared from this phone 4 weeks after you send the claim. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Your name, signature and claim details are stored only on this phone.</p>
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
@@ -1031,7 +1042,7 @@
     if (welcomeStep === 3) {
       return `<div class="welcome">
         <h2>Your signature</h2>
-        <p class="muted">Draw your signature with your finger. This will be automatically added to your ${{ monash: 'recall', grampians: 'claim' }[st.workplace] || 'overtime'} form.</p>
+        <p class="muted">Draw your signature with your finger. This will be automatically added to your ${{ monash: 'recall', grampians: 'claim', rmh: 'claim' }[st.workplace] || 'overtime'} form.</p>
         ${dots}
         <canvas id="sigpad" class="sigpad"></canvas>
         <button class="btn outline" data-act="clear-pad" style="margin-top:10px">Clear</button>
@@ -1156,6 +1167,7 @@
   }
   const clean = (d) => ({ date: d.date, start: d.start, finish: d.finish, reason: reasonsOf(d.reason).join(','),
     details: hasOther(d.reason) ? String(d.details || '').trim() : '',
+    ...('urn' in d ? { urn: String(d.urn || '').trim().toUpperCase() } : {}),
     ...('teaching' in d ? { teaching: String(d.teaching || '').trim() } : {}),
     // Only store a public holiday choice when it differs from the calendar, so the list stays in charge.
     ...(d.kind !== 'unprovided' ? { ph: (d.ph === 'on') === PUBLIC_HOLIDAYS.has(d.date) ? undefined : d.ph === 'on' } : {}) });
@@ -1212,7 +1224,7 @@
           unused.push(`Dropdown${r}`, `Dropdown${r + 6}`);
         }
       }
-      const clinical = (e) => reasonsOf(e.reason).map((n) => (n === '6' && e.details ? e.details : REASONS[n].short.toLowerCase())).join(', ');
+      const clinical = (e) => reasonsOf(e.reason).map((n) => (n === otherNo() && e.details ? e.details : reasons()[n].short.toLowerCase())).join(', ');
       const other = chunk.map((e) => {
         if (e.kind === 'unprovided') return `${ddmm(e.date)}: ${e.teaching || 'Teaching'} – ${e.cause === 'missed' ? 'missed' : 'cancelled'}, not rescheduled within 4 weeks; teaching time at ordinary rate`;
         if (e.kind === 'cancelled') return `${ddmm(e.date)}: ${e.teaching || 'Teaching'} – teaching cancelled; clinical work instead (${clinical(e)})`;
@@ -1254,7 +1266,7 @@
   function claimMeta(entries, lateReason = '', shifts = []) {
     const st = state.settings;
     const sorted = [...entries].sort(byWhen);
-    const days = [...sorted.map((e) => e.date), ...callsOf(shifts).map((c) => isoDate(c.time))].sort();
+    const days = claimDays(sorted, shifts, (e) => e.date);
     const first = days[0], last = days[days.length - 1];
     const range = first === last ? ddmm(first) : `${ddmm(first)}–${ddmm(last)}`;
     const t = sumOf(sorted);
@@ -1262,34 +1274,51 @@
     const shortDay = (d) => parseDate(d).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
     const dates = first === last ? shortDay(first) : `${shortDay(first)} to ${shortDay(last)}`;
     const kind = !shifts.length ? 'overtime' : entries.length ? 'overtime and recall' : 'recall';
-    const subject = `${isGrampians() ? kind[0].toUpperCase() + kind.slice(1) : 'Unrostered overtime'} claim – ${who || 'Doctor'} – ${dates}`;
+    const subject = `${isCombined() ? kind[0].toUpperCase() + kind.slice(1) : 'Unrostered overtime'} claim – ${who || 'Doctor'} – ${dates}`;
     // Gmail on iPhone joins these lines into one: "Hello MWU - please see the attached overtime form, Many thanks, Name"
     // Gmail joins the lines: "Hello MWU - please see the attached overtime form. Reason for late submission: … Many thanks, Name"
-    const extra = isGrampians() ? [travelText(shifts), lateReason ? `Reason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.` : ''].filter(Boolean).join('\n\n') : '';
-    const body = isGrampians()
+    const extra = isCombined() ? [isGrampians() ? travelText(shifts) : '', lateReason ? `Reason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.` : ''].filter(Boolean).join('\n\n') : '';
+    const body = isCombined()
       ? `Hello - please see the attached ${kind} claim form${extra ? `.\n\n${extra}\n\n` : ',\n\n'}Many thanks,\n${who}` : lateReason
       ? `Hello MWU - please see the attached overtime form.\n\nReason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.\n\nMany thanks,\n${who}`
       : `Hello MWU - please see the attached overtime form,\n\nMany thanks,\n${who}`;
+    // RMH: goes to the person authorising it first, who passes it on to payroll.
+    const due = claimDays(sorted, shifts).map(payPeriod).filter((p) => p.due > new Date())[0];
+    const authorise = `Hello - please see the attached ${kind} claim form for you to authorise.\n\nOnce signed, please send it to ${window.Rmh.PAY_TO}${due ? ` by ${dueText(due).replace(', 9am', ' at 9am')}` : ''}.\n\nMany thanks,\n${who}`;
     const filename = `${subject.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
-    return { subject, body, filename, range, total: t };
+    return { subject, body, authorise, filename, range, total: t };
   }
 
   // ---------- sending ----------
   let pendingSend = null;
-  const recipient = () => (state.settings.emailTo || '').trim() || (isGrampians() ? GRAMPIANS_TO : DEFAULT_TO);
+  const recipient = () => (isRmh() && !(pendingSend && pendingSend.typing) ? window.Rmh.PAY_TO
+    : (state.settings.emailTo || '').trim() || (isGrampians() ? GRAMPIANS_TO : DEFAULT_TO));
+  const bodyOf = (p) => (isRmh() && p.typing ? p.meta.authorise : p.meta.body);
 
-  // ---------- Grampians Health: one claim for overtime and on call ----------
+  // ---------- Grampians Health and Royal Melbourne: one claim for overtime and on call ----------
   const waitingOnCalls = () => {
-    if (!isGrampians() || !isRegistrar()) return [];
+    if (!isCombined() || !isRegistrar()) return [];
     const d = onCallData();
-    return d.shifts.filter((s) => s.end && new Date(s.end) <= new Date() && !s.sentAt && d.calls.some((c) => c.shiftId === s.id));
+    return d.shifts.filter((s) => s.end && new Date(s.end) <= new Date() && !s.sentAt && (ticksOnCall() || d.calls.some((c) => c.shiftId === s.id)));
   };
+  // RMH: on-calls that aren't in RosterOn are ticked on the form, one day for each 24 hours or part of them.
+  const ticksOnCall = () => isRmh() && state.settings.rosterOn === 'no';
+  function onCallDays(shifts) {
+    const days = new Map();
+    if (ticksOnCall()) shifts.forEach((s) => {
+      const end = new Date(s.end).getTime();
+      for (let a = new Date(s.start).getTime(); a < end; a += 864e5) { const d = isoDate(a); days.set(d, (days.get(d) || 0) + Math.min(864e5, end - a) / 36e5); }
+    });
+    return [...days].map(([date, hours]) => ({ date, hours }));
+  }
+  // Every date a claim touches, first to last.
+  const claimDays = (entries, shifts, of = claimDate) => [...entries.map(of), ...callsOf(shifts).map((c) => isoDate(c.time)), ...onCallDays(shifts).map((d) => d.date)].sort();
   // The calls that go on the form: recalls and paid phone calls, or every call if that's chosen in Settings.
   function callsOf(shifts) {
     const d = onCallData(), ids = new Set(shifts.map((s) => s.id)), paid = Hospitals.paidInfo(d.calls);
     return d.calls.filter((c) => ids.has(c.shiftId) && (c.type === 'recall' || d.settings.include === 'all' || paid.get(c.id).paid));
   }
-  // The form has no box for travel, so the distance driven for each recall is written in the email.
+  // The distance driven for each recall: in the email for Grampians (no box on its form), in the Comments box for RMH.
   function travelText(shifts) {
     const trips = callsOf(shifts).filter((c) => c.type === 'recall' && (Number(c.kmTo) || Number(c.kmFrom))).sort((a, b) => a.time.localeCompare(b.time))
       .map((c) => `${new Date(c.time).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })} – ${[Number(c.kmTo) ? `${c.kmTo} km there` : '', Number(c.kmFrom) ? `${c.kmFrom} km back` : ''].filter(Boolean).join(' and ')}`);
@@ -1302,7 +1331,38 @@
         : e.kind === 'missed' ? `${t}: missed due to clinical load (${why})` : `${e.kind === 'early' ? 'Early start: ' : ''}${why}`;
     return { at: e.date + e.start, period: claimDate(e), date: e.date, urn: '', what, start: e.start, end: e.finish, tick: 'ot' };
   }
-  function buildGrampiansPdf(entries, shifts, unit, submitted) {
+  function buildRmhPdf(entries, shifts, department, submitted) {
+    const sheets = new Map(), short = (d) => ddmm(d);
+    const sheet = (date) => {
+      const p = payPeriod(date);
+      if (!sheets.has(p.end)) sheets.set(p.end, { periodEnd: p.end, start: p.start, ot: [], recalls: [], onCall: [], trips: [] });
+      return sheets.get(p.end);
+    };
+    [...entries].sort(byWhen).forEach((e) => {
+      const t = e.teaching || 'Teaching', why = reasonNames(e);
+      const what = e.kind === 'unprovided' ? `${t} ${e.cause === 'missed' ? 'missed' : 'cancelled'}, not rescheduled in 4 weeks; ordinary rate`
+        : e.kind === 'cancelled' ? `${t} cancelled; clinical work (${why})` : e.kind === 'missed' ? `${t} missed, clinical load (${why})`
+          : [e.kind === 'early' ? 'Early start' : '', e.details || ''].filter(Boolean).join(': ');
+      sheet(claimDate(e)).ot.push({ date: short(e.date), start: e.start, end: e.finish, mins: minutesOf(e), code: isTeaching(e) ? otherNo() : reasonText(e.reason),
+        text: [(e.urn || '').trim(), what].filter(Boolean).join(' – ') });
+    });
+    callsOf(shifts).sort((a, b) => a.time.localeCompare(b.time)).forEach((c) => {
+      const mins = Number(c.duration) || 0, date = isoDate(c.time), s = sheet(date);
+      s.recalls.push({ date: short(date), start: hhmm(c.time), end: mins ? hhmm(new Date(c.time).getTime() + mins * 60000) : '', mins,
+        text: [(c.urn || '').trim(), (c.reason || '').trim()].filter(Boolean).join(' – '), code: window.Rmh.recallCode(c), type: c.type === 'recall' ? 'HR' : 'RR' });
+      const km = [Number(c.kmTo) ? `${c.kmTo} km there` : '', Number(c.kmFrom) ? `${c.kmFrom} km back` : ''].filter(Boolean).join(', ');
+      if (c.type === 'recall' && km) s.trips.push(`${short(date)}: ${km}`);
+    });
+    onCallDays(shifts).forEach(({ date, hours }) => {
+      const s = sheet(date), n = Math.round((parseDate(date) - parseDate(s.start)) / 864e5);
+      s.onCall.push({ week: n < 7 ? 0 : 1, day: parseDate(date).getDay(), hours });
+    });
+    const sorted = [...sheets.values()].sort((a, b) => a.periodEnd.localeCompare(b.periodEnd));
+    sorted.forEach((s) => { s.comments = s.trips.length ? `Travel for hospital recall (own car): ${s.trips.join('; ')}` : ''; });
+    return template().then((bytes) => window.Rmh.buildPdf(bytes, sorted, state.settings, department, submitted));
+  }
+  function buildCombinedPdf(entries, shifts, unit, submitted) {
+    if (isRmh()) return buildRmhPdf(entries, shifts, unit, submitted);
     const rows = [...entries.map(grampiansRow), ...callsOf(shifts).map((c) => {
       const mins = Number(c.duration) || 0, recall = c.type === 'recall', date = isoDate(c.time);
       return { at: date + hhmm(c.time), period: date, date, urn: (c.urn || '').trim(), what: (c.reason || '').trim() || (recall ? 'Return to hospital' : 'Phone advice'),
@@ -1318,25 +1378,26 @@
     const sorted = [...sheets.values()].sort((a, b) => a.periodEnd.localeCompare(b.periodEnd));
     return template().then((bytes) => window.Grampians.buildPdf(bytes, sorted, state.settings, unit, submitted));
   }
-  function askGrampians(entries, shifts) {
+  function askCombined(entries, shifts) {
     const st = state.settings;
-    const days = [...entries.map(claimDate), ...callsOf(shifts).map((c) => isoDate(c.time))].sort(), latest = days[days.length - 1];
+    const days = claimDays(entries, shifts), latest = days[days.length - 1];
     const late = days.filter(isLateDay);
     openSheet('Claim form', `
-      <label class="field"><span>Unit (optional)</span>
-        <select name="unit"><option value="">Leave blank</option>${window.Grampians.units(st.level).map((u) => `<option value="${esc(u.name)}" ${st.claimUnit === u.name ? 'selected' : ''}>${esc(u.name)} (${u.code})</option>`).join('')}</select></label>
+      ${isRmh() ? `<label class="field"><span>Department</span>
+        <input name="unit" value="${esc(st.claimUnit)}" autocapitalize="words" autocomplete="off" placeholder="e.g. Respiratory"></label>` : `<label class="field"><span>Unit (optional)</span>
+        <select name="unit"><option value="">Leave blank</option>${window.Grampians.units(st.level).map((u) => `<option value="${esc(u.name)}" ${st.claimUnit === u.name ? 'selected' : ''}>${esc(u.name)} (${u.code})</option>`).join('')}</select></label>`}
       <label class="field"><span>Pay period ending</span>
         <input type="date" name="periodEnd" value="${payPeriod(latest).end}"></label>
       <p class="muted small" style="margin:-6px 4px 0">Worked out for you. Change it if your payslip says something different.</p>
-      ${late.length ? `<p class="note" style="margin:14px 0 10px">${late.length === days.length ? 'This claim is' : 'Some of this claim is'} past the claim deadline (${esc(dueText(payPeriod(late[0])))}).</p>
+      ${late.length ? `<p class="note" style="margin:14px 0 10px">${late.length === days.length ? 'This claim is' : 'Some of this claim is'} past the claim deadline (${esc(dueText(payPeriod(late[0])))})${isRmh() ? ', so expect it to be paid the following fortnight.</p>' : `.</p>
         <label class="field"><span>Reason for late submission</span>
-          <textarea name="lateReason" rows="2" placeholder="e.g. On leave"></textarea></label>` : ''}
+          <textarea name="lateReason" rows="2" placeholder="e.g. On leave"></textarea></label>`}` : ''}
       <button type="submit" class="btn primary huge" style="margin-top:14px">Continue</button>`, (d) => {
-      st.claimUnit = d.unit || ''; if (d.periodEnd && d.periodEnd !== payPeriod(latest).end) st.periodEnd = d.periodEnd; save();
+      st.claimUnit = String(d.unit || '').trim(); if (d.periodEnd && d.periodEnd !== payPeriod(latest).end) st.periodEnd = d.periodEnd; save();
       // Checked again, as changing the pay period moves the deadline.
-      const lateNow = days.some(isLateDay), lateReason = lateNow ? String(d.lateReason || '').trim() : '';
+      const lateNow = !isRmh() && days.some(isLateDay), lateReason = lateNow ? String(d.lateReason || '').trim() : '';
       if (lateNow && !lateReason) {
-        if (!('lateReason' in d)) askGrampians(entries, shifts);
+        if (!('lateReason' in d)) askCombined(entries, shifts);
         toast('Add a reason for late submission'); $('#sheet-form [name=lateReason]')?.focus(); return false;
       }
       openSend(entries, st.claimUnit, lateReason, shifts);
@@ -1344,22 +1405,23 @@
     }, 'Next');
     $('#sheet-save').style.visibility = 'hidden';
   }
-  function grampiansSummary(p) {
+  function combinedSummary(p) {
     const calls = callsOf(p.shifts), recalls = calls.filter((c) => c.type === 'recall').length, phones = calls.length - recalls;
     const n = (k, word) => (k ? `${k} ${word}${k === 1 ? '' : 's'}` : '');
-    const ends = [...new Set([...p.entries.map(claimDate), ...calls.map((c) => isoDate(c.time))].map((d) => payPeriod(d).end))].sort();
-    return `<p><b>${[n(p.entries.length, 'overtime day'), n(phones, 'phone call'), n(recalls, 'recall')].filter(Boolean).join(' · ')}</b></p>
+    const ticks = onCallDays(p.shifts).length;
+    const ends = [...new Set(claimDays(p.entries, p.shifts).map((d) => payPeriod(d).end))].sort();
+    return `<p><b>${[n(p.entries.length, 'overtime day'), n(phones, 'phone call'), n(recalls, 'recall'), n(ticks, 'on-call day')].filter(Boolean).join(' · ')}</b></p>
       <p class="muted small" style="margin-top:2px">Pay period ending ${ends.map((d) => esc(shortDate(d))).join(' and ')}${ends.length > 1 ? ' (a sheet for each)' : ''}</p>`;
   }
   // Opened from the on-call section: '?claim=all' or the on-calls picked there. Closing goes back.
   let claimFromOnCall = false;
   function openClaimFromOnCall(which) {
-    if (!isGrampians()) return;
+    if (!isCombined()) return;
     const all = which === 'all', ids = which.split(',');
     const shifts = all ? waitingOnCalls() : onCallData().shifts.filter((s) => ids.includes(s.id));
     if (!shifts.length) return;
     claimFromOnCall = true;
-    askGrampians(all ? unsent() : [], shifts);
+    askCombined(all ? unsent() : [], shifts);
   }
 
   // Before building the form: which unit goes in the form's Department box.
@@ -1392,11 +1454,11 @@
   async function openSend(entries, unit = '', lateReason = '', shifts = []) {
     if (!entries.length && !shifts.length) { toast('Nothing to send'); return; }
     const meta = claimMeta(entries, lateReason, shifts);
-    pendingSend = { entries, shifts, meta, file: null, view: 'choose', failed: false, unit, lateReason };
+    pendingSend = { entries, shifts, meta, file: null, view: 'choose', failed: false, unit, lateReason, typing: isRmh() };
     openSheet('Claim form', '', null);
     renderSend();
     try {
-      const bytes = await (isGrampians() ? buildGrampiansPdf(entries, shifts, unit, isoDate(new Date())) : buildPdf(entries, unit));
+      const bytes = await (isCombined() ? buildCombinedPdf(entries, shifts, unit, isoDate(new Date())) : buildPdf(entries, unit));
       if (!pendingSend || pendingSend.meta !== meta) return;
       pendingSend.file = new File([bytes], meta.filename, { type: 'application/pdf' });
     } catch (e) {
@@ -1413,17 +1475,17 @@
     if (!p || !body) return;
     const ready = !!p.file;
     const wait = ready ? '' : 'disabled';
-    const summary = isGrampians() ? grampiansSummary(p) : `<p><b>${p.entries.length} day${p.entries.length === 1 ? '' : 's'}</b> · ${fmtMins(p.meta.total.mins)}${hourlyRate() ? ` · ${money(p.meta.total.amount)}` : ''}</p>`;
+    const summary = isCombined() ? combinedSummary(p) : `<p><b>${p.entries.length} day${p.entries.length === 1 ? '' : 's'}</b> · ${fmtMins(p.meta.total.mins)}${hourlyRate() ? ` · ${money(p.meta.total.amount)}` : ''}</p>`;
     if (p.view === 'email') {
       body.innerHTML = `${summary}
         <button type="button" class="btn outline preview-btn" data-act="preview-claim" ${wait}>Preview the form</button>
         <ol class="send-steps">
-          ${p.typing ? `<li><span class="n">1</span><label class="field" style="flex:1;margin:0"><span>Send it to (remembered)</span>
+          ${p.typing ? `<li><span class="n">1</span><label class="field" style="flex:1;margin:0"><span>${isRmh() ? 'Who authorises it? Their email (remembered)' : 'Send it to (remembered)'}</span>
             <input type="email" inputmode="email" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" data-setting="emailTo" value="${esc(state.settings.emailTo)}" placeholder="Email address"></label></li>`
             : `<li class="addr-step"><span class="n">1</span><div><b>Copy the email address</b></div>
             <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button>
             <span class="addr">${esc(recipient())}</span></li>`}
-          ${isGrampians() ? `<li class="addr-other"><button type="button" class="link small" data-act="${p.typing ? 'usual-address' : 'type-address'}">${p.typing ? `Use ${GRAMPIANS_TO}` : 'Type a different address'}</button></li>` : ''}
+          ${isCombined() ? `<li class="addr-other"><button type="button" class="link small" data-act="${p.typing ? 'usual-address' : 'type-address'}">${isRmh() ? (p.typing ? 'Send straight to payroll instead' : 'Send to the person authorising it') : p.typing ? `Use ${GRAMPIANS_TO}` : 'Type a different address'}</button></li>` : ''}
           <li><span class="n">2</span><div><b>Open email</b></div>
             <button type="button" class="btn primary" data-act="share-claim" id="share-btn" ${wait}>${ready ? 'Open' : 'Wait…'}</button></li>
           <li><span class="n">3</span><div><b>Paste the address into “To”</b></div></li>
@@ -1434,7 +1496,7 @@
     }
     body.innerHTML = `${summary}
       <div class="choices" style="margin-top:14px">
-        <button type="button" class="choice home-choice" data-act="send-view" data-view="email" ${wait}><b>${isGrampians() ? 'Email the form' : 'Email direct to MWU'}</b></button>
+        <button type="button" class="choice home-choice" data-act="send-view" data-view="email" ${wait}><b>${isCombined() ? 'Email the form' : 'Email direct to MWU'}</b></button>
         <button type="button" class="choice home-choice save-later" data-act="save-pdf" id="save-pdf-btn" ${wait}><b>Save form to send later</b></button>
       </div>
       ${ready ? '' : `<p class="muted small center" style="margin-top:12px">${p.failed ? 'Could not build the form. Check your signal, then close and try again.' : 'Preparing your form…'}</p>`}
@@ -1444,7 +1506,7 @@
   function askIfSent(saved = false) {
     if (!pendingSend) return;
     const count = pendingSend.entries.length + (pendingSend.shifts || []).length;
-    const n = isGrampians() ? (count === 1 ? 'this claim' : 'these claims') : count === 1 ? 'this day' : `these ${count} days`;
+    const n = isCombined() ? (count === 1 ? 'this claim' : 'these claims') : count === 1 ? 'this day' : `these ${count} days`;
     openSheet(saved ? 'Form saved' : 'Did it send?', saved
       ? `<p style="margin-bottom:16px">Mark ${n} as claimed, so ${count === 1 ? 'it doesn’t' : 'they don’t'} go on your next form too?</p>
         <button type="button" class="btn primary huge" data-act="mark-sent">Yes, mark as claimed</button>
@@ -1475,7 +1537,7 @@
     copyText(recipient());
     countClaim(p);
     if (navigator.canShare && navigator.canShare({ files: [p.file] })) {
-      navigator.share({ files: [p.file], title: p.meta.subject, text: p.meta.body })
+      navigator.share({ files: [p.file], title: p.meta.subject, text: bodyOf(p) })
         .then(() => askIfSent())
         .catch((e) => { if (e && e.name !== 'AbortError') fallbackEmail(p); });
     } else {
@@ -1485,7 +1547,7 @@
   // Computers and browsers that cannot attach: save the PDF and open a pre-addressed email.
   function fallbackEmail(p) {
     download(p.file, p.meta.filename);
-    const url = `mailto:${encodeURIComponent(recipient())}?subject=${encodeURIComponent(p.meta.subject)}&body=${encodeURIComponent(p.meta.body + '\n\n(The claim form PDF has been saved to your downloads — please attach it.)')}`;
+    const url = `mailto:${encodeURIComponent(recipient())}?subject=${encodeURIComponent(p.meta.subject)}&body=${encodeURIComponent(bodyOf(p) + '\n\n(The claim form PDF has been saved to your downloads — please attach it.)')}`;
     setTimeout(() => { location.href = url; }, 400);
     setTimeout(askIfSent, 1200);
   }
@@ -1646,7 +1708,7 @@
       if (set.has(n)) set.delete(n); else set.add(n);
       wiz.reason = [...set].sort().join(',');
       render();
-      if (n === '6' && set.has('6')) setTimeout(() => $('[data-wiz=details]')?.focus(), 50);
+      if (n === otherNo() && set.has(otherNo())) setTimeout(() => $('[data-wiz=details]')?.focus(), 50);
     },
     'edit-reason'(el) {
       const form = formOf(el), input = form.querySelector('[name=reason]');
@@ -1677,7 +1739,7 @@
     },
     'send-all'() {
       const u = unsent(), oc = waitingOnCalls();
-      if (isGrampians() && (u.length || oc.length)) { askGrampians(u, oc); return; }
+      if (isCombined() && (u.length || oc.length)) { askCombined(u, oc); return; }
       if (!u.length) { toast('Nothing logged yet — tap Log overtime first'); return; }
       askUnit(u);
     },
@@ -1697,9 +1759,9 @@
         setTimeout(() => askIfSent(true), 800);
       }
     },
-    // Grampians has more than one site, so the address can be changed as the claim is sent.
+    // Grampians: another site's address. RMH: whoever authorises the claim, or straight to payroll.
     'type-address'() { if (pendingSend) { pendingSend.typing = true; renderSend(); $('#sheet [data-setting=emailTo]')?.focus(); } },
-    'usual-address'() { if (pendingSend) { pendingSend.typing = false; state.settings.emailTo = ''; save(); renderSend(); } },
+    'usual-address'() { if (pendingSend) { pendingSend.typing = false; if (!isRmh()) { state.settings.emailTo = ''; save(); } renderSend(); } },
     'send-view'(el) { if (pendingSend) { pendingSend.view = el.dataset.view; renderSend(); } },
     'sent-form'(el) { const f = sentForms()[Number(el.dataset.i)]; if (f) openSentForm(f); },
     'toggle-paid'(el) {
