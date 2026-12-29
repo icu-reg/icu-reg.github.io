@@ -279,6 +279,19 @@ body.welcoming .tabbar { display: none; }
   background: var(--card); border: 1px solid var(--line); border-radius: 10px;
   font-size: 16px; -webkit-appearance: none; appearance: none;
 }
+textarea.notes {
+  display: block; width: 100%; min-height: 170px; padding: 11px 12px; resize: vertical; line-height: 1.4;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  font-size: 17px; -webkit-appearance: none; appearance: none;
+}
+textarea.notes:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+/* Call summary for handover */
+.call-sum { margin-top: 12px; -webkit-user-select: text; user-select: text; }
+.call-sum .sum-head { font-size: 18px; margin-bottom: 8px; }
+.call-sum dl { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; }
+.call-sum dt { font-size: 12px; font-weight: 600; color: var(--muted); }
+.call-sum dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.call-sum .sum-notes { margin: 12px 0 14px; padding-top: 12px; border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
 .cf input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
 .cf input.urn { font-size: 20px; font-weight: 700; letter-spacing: .03em; }
 .cf-line { display: flex; gap: 6px; align-items: center; min-width: 0; }

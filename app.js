@@ -227,6 +227,7 @@
     else if (inShift) { $('#title').textContent = 'On-call period'; view.innerHTML = shiftView(route.shiftId); }
     else if (route.tab === 'history') { $('#title').textContent = EMBED ? 'Previous claims' : 'History'; view.innerHTML = historyView(); }
     else if (route.tab === 'payslip') { $('#title').textContent = 'Check my payslip'; $('#back').hidden = false; $('#back').textContent = '‹ Back'; view.innerHTML = payslipView(); }
+    else if (route.tab === 'summary') { $('#title').textContent = 'Call summary'; $('#back').hidden = false; $('#back').textContent = '‹ Back'; view.innerHTML = summaryView(route.shiftId); }
     else { $('#title').textContent = EMBED ? 'Settings' : 'My details'; view.innerHTML = settingsView(); }
   }
 
@@ -367,6 +368,7 @@
         <button class="btn outline" data-act="end-shift">End on-call</button>
       </section>
       <h2 class="section-title">Calls this period</h2>
+      ${summaryButton(s.id)}
       ${callList([...calls].reverse(), 'No calls yet.')}
       ${EMBED ? window.Hospitals.tag() : ''}`;
   }
@@ -461,8 +463,31 @@
       ${payCard(calls, s)}
       ${isLive(s) ? '' : payslipButton()}
       <h2 class="section-title">Calls</h2>
+      ${summaryButton(id)}
       ${callList(calls, 'No calls logged for this period.')}
       <button class="btn danger" data-act="delete-shift" data-id="${esc(id)}">Delete this on-call period</button>`;
+  }
+
+  // ---------- call summary, for handover ----------
+  const summaryButton = (id) => (shiftCalls(id).length ? `<button class="btn soft" data-act="call-summary" data-id="${esc(id)}" style="margin-bottom:12px">Call summary for handover</button>` : '');
+  // "Sat, 19 Dec, 02:00 · URN 1234567 · AB · ED", then the clinical info underneath.
+  const summaryHead = (c) => [fmtDateTime(c.time), c.urn ? `URN ${c.urn}` : '', c.patient,
+    [c.from, c.from === 'External hospital' && c.reason ? `(${c.reason})` : ''].filter(Boolean).join(' '), c.type === 'recall' ? 'Went in' : ''].filter(Boolean).join(' · ');
+  const summaryText = (c) => [summaryHead(c), (c.notes || '').trim()].filter(Boolean).join('\n');
+  function summaryView(id) {
+    const s = state.shifts.find((x) => x.id === id), calls = s ? shiftCalls(id) : [];
+    if (!calls.length) return '<div class="list"><div class="empty">No calls logged for this period.</div></div>';
+    return `<p class="muted small" style="margin:0 4px 12px">${esc(shiftRange(s))} · ${calls.length} call${calls.length === 1 ? '' : 's'}</p>
+      <button class="btn primary" data-act="copy-summary" data-id="${esc(id)}">Copy all calls</button>
+      ${calls.map((c) => `<section class="card call-sum">
+        <p class="sum-head"><b>${esc(fmtDateTime(c.time))}</b>${c.type === 'recall' ? '<span class="badge recall">Went in</span>' : ''}</p>
+        <dl><div><dt>URN</dt><dd>${esc(c.urn) || (c.cleared ? 'Cleared' : '–')}</dd></div><div><dt>Initials</dt><dd>${esc(c.patient) || (c.cleared ? 'Cleared' : '–')}</dd></div>
+          <div><dt>Call from</dt><dd>${esc([c.from, c.from === 'External hospital' ? c.reason : ''].filter(Boolean).join(': ')) || '–'}</dd></div></dl>
+        ${(c.notes || '').trim() ? `<p class="sum-notes">${esc(c.notes.trim())}</p>` : '<p class="muted small sum-notes">No clinical info</p>'}
+        <div class="btn-row"><button class="btn soft" data-act="copy-call" data-id="${esc(c.id)}">Copy</button>
+          <button class="btn outline" data-act="edit-call" data-id="${esc(c.id)}">${(c.notes || '').trim() ? 'Edit' : 'Add info'}</button></div>
+      </section>`).join('')}
+      <p class="muted small center" style="margin-top:14px">Contains patient details. Paste it only where your hospital allows.</p>`;
   }
 
   function payCard(calls, shift) {
@@ -820,14 +845,14 @@
         </div>
         <p class="muted small" id="travel-note" style="margin:6px 4px 0"></p>
       </div>
-      <details class="more" ${c.reason || c.notes ? 'open' : ''}>
-        <summary>${isNew ? 'Reason &amp; notes' : 'Reason, notes &amp; delete'}</summary>
+      <label class="cf-field"><span>Clinical info (private, never on the claim form)</span>
+        <textarea class="notes" name="notes" rows="7" autocapitalize="sentences" placeholder="e.g. what the call was about, your advice, the plan">${esc(c.notes)}</textarea></label>
+      <details class="more" ${c.reason ? 'open' : ''}>
+        <summary>${isNew ? 'Reason' : 'Reason &amp; delete'}</summary>
         <label class="cf-field"><span>${isRmh() ? 'Comment on the form (hospital, if not an RMH patient)' : isGrampians() ? 'Description on the form (optional)' : 'Reason (added under the URN on the form)'}</span>
           <input name="reason" value="${esc(c.reason)}" autocomplete="off" placeholder="${isGrampians() ? (c.type === 'recall' ? 'Return to hospital' : 'Phone advice') : 'e.g. which external hospital'}"></label>
         ${isRmh() ? `<label class="cf-field"><span>Reason code on the form</span>
           <select name="code"><option value="">Usual for this type of call</option>${Object.entries(window.Rmh.RECALL).map(([n, t]) => `<option value="${n}" ${String(c.code || '') === n ? 'selected' : ''}>${n}. ${t}</option>`).join('')}</select></label>` : ''}
-        <label class="cf-field"><span>Private notes (never on the form)</span>
-          <input name="notes" value="${esc(c.notes)}" autocomplete="off"></label>
         ${isNew ? '' : `<button type="button" class="btn danger" data-act="delete-call" data-id="${esc(c.id)}">Delete this call</button>`}
       </details>
     </div>`;
@@ -889,7 +914,7 @@
     cw = { shiftId, back: { ...route }, step: 'type', hist: [], type: '',
       ago: null, time: toHM(Date.now()), manualTime: false,
       duration: '', manualDur: false, manualHome: '', leftHome: '', backHome: '', kmTo: lastPhys.kmTo ?? '', kmFrom: lastPhys.kmFrom ?? '',
-      from: '', otherFrom: false, why: '', otherWhy: false, code: '', reason: '', urn: '', patient: '', savedId: null,
+      from: '', otherFrom: false, why: '', otherWhy: false, code: '', reason: '', urn: '', patient: '', notes: '', savedId: null,
       day: shiftDays(shift).length && !isOver(shift) ? dayKey(new Date()) : '' };
     render(); window.scrollTo(0, 0); $('#view').scrollTop = 0;
   }
@@ -1026,9 +1051,11 @@
         ${next('cw-hospital-next')}`;
     }
     if (cw.step === 'urn') {
-      return `${head('Patient URN')}
+      return `${head('Patient details')}
         <input class="big-input urn" data-cw="urn" value="${esc(cw.urn)}" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="1234567" aria-label="Patient URN">
         <input class="big-input" data-cw="patient" value="${esc(cw.patient)}" maxlength="5" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Initials (optional)" aria-label="Patient initials">
+        <label class="cf-field" style="margin-top:14px"><span>Clinical info (optional, never on the claim form)</span>
+          <textarea class="notes" data-cw="notes" rows="6" autocapitalize="sentences" placeholder="e.g. what the call was about, your advice, the plan">${esc(cw.notes)}</textarea></label>
         ${next('cw-save', 'Save call')}`;
     }
     // Saved
@@ -1061,7 +1088,7 @@
     const call = { id: uid(), shiftId: cw.shiftId, time, type: recall ? 'recall' : 'phone',
       urn: cw.urn.trim().toUpperCase(), patient: cw.patient.trim().toUpperCase(), from: cw.from.trim(), reason: [cw.reason, recall ? cw.why : ''].map((x) => x.trim()).filter(Boolean).join(', '),
       ...(recall && cw.code ? { code: cw.code } : {}),
-      duration: recall ? spanMins(cw.leftHome, cw.backHome) : (parseInt(cw.duration, 10) || ''), notes: '', travel: '',
+      duration: recall ? spanMins(cw.leftHome, cw.backHome) : (parseInt(cw.duration, 10) || ''), notes: cw.notes.trim(), travel: '',
       kmTo: recall ? num(cw.kmTo) : '', kmFrom: recall ? num(cw.kmFrom) : '', leftHome: recall ? cw.leftHome : '', backHome: recall ? cw.backHome : '' };
     state.calls.push(call); save();
     cw.savedId = call.id; cw.step = 'saved'; cw.hist = [];
@@ -1551,6 +1578,10 @@
         <button type="button" class="btn outline" data-act="sheet-cancel">Not yet</button>`, null);
     $('#sheet-save').style.visibility = 'hidden';
   }
+  const copyCalls = (calls, done) => {
+    const fail = () => toast('Could not copy. Press and hold the text instead');
+    try { navigator.clipboard.writeText(calls.map(summaryText).join('\n\n')).then(() => toast(done), fail); } catch { fail(); }
+  };
   const copyText = (t) => { try { navigator.clipboard.writeText(t).catch(() => {}); return true; } catch { return false; } };
   function downloadFile(blob, name) {
     const a = document.createElement('a');
@@ -1746,6 +1777,9 @@
         location.href = '../';
       } catch { toast('Could not save — phone storage is full'); }
     },
+    'call-summary'(el) { route = { tab: 'summary', shiftId: el.dataset.id, prev: route }; render(); window.scrollTo(0, 0); $('#view').scrollTop = 0; },
+    'copy-call'(el) { const c = state.calls.find((x) => x.id === el.dataset.id); if (c) copyCalls([c], 'Call copied'); },
+    'copy-summary'(el) { copyCalls(shiftCalls(el.dataset.id), 'All calls copied'); },
     'open-shift'(el) { route = { tab: 'history', shiftId: el.dataset.id, from: route.from }; render(); window.scrollTo(0, 0); },
     'edit-shift'(el) { const s = state.shifts.find((x) => x.id === el.dataset.id); if (s) shiftForm(s); },
     'delete-shift'(el) {
@@ -1758,7 +1792,7 @@
     'shift-pdf'(el) { const s = state.shifts.find((x) => x.id === el.dataset.id); if (s) makePdf([s]); },
     'range-pdf'() { rangeForm(); },
     back() {
-      if (route.tab === 'payslip') { route = route.prev || { tab: 'history' }; render(); window.scrollTo(0, 0); return; }
+      if (route.tab === 'payslip' || route.tab === 'summary') { route = route.prev || { tab: 'history' }; render(); window.scrollTo(0, 0); return; }
       // Back to the Main menu: from now on the app opens there again.
       if (EMBED && !route.shiftId && route.from === 'claims') { location.href = '../?claims'; return; }
       if (EMBED && !route.shiftId) { try { localStorage.setItem('ot-last-section', 'menu'); } catch {} location.href = '../?menu'; return; }
