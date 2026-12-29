@@ -14,7 +14,7 @@ Plain static files, no build step, published with GitHub Pages from the branch r
 
 - **On-call allowance:** 2.5% of the weekly rate per 24 hours on call, 3.5% for each 24 hours that touches a Victorian public holiday (automatic, can be changed in Edit times).
 - **Grampians Health:** one form (`overtime/form/grampians-claim.pdf`, filled in by `overtime/grampians.js`) for overtime, phone calls and recalls. Each pay period gets its own sheet. Pay fortnights run from 4–17 August 2025 (a week out from the Alfred's). The form has no travel box, so the km for each recall go in the email. Claims are due 9am on the Monday after, as at the Alfred. Claims go to its Ballarat medical workforce address, or one the person types in.
-- **Royal Melbourne Hospital:** one form (`overtime/form/rmh-claim.pdf`, filled in by `overtime/rmh.js`) for overtime, recalls and, if they aren't in RosterOn, on-call days. Claims go to payroll by 9am on the Monday after the pay period, or to an address the person types in. Km go in the Comments box. It's only offered once `RMH_PERIOD_END` in `overtime/hospital.js` holds the last day of a pay fortnight.
+- **Royal Melbourne Hospital:** one form (`overtime/form/rmh-claim.pdf`, filled in by `overtime/rmh.js`) for overtime, recalls and, if they aren't in RosterOn, on-call days. Claims go to payroll by 9am on the Monday after the pay period, or to an address the person types in. Km go in the Comments box. Its pay fortnights are assumed to match the Alfred's (`RMH_PERIOD_END` in `overtime/hospital.js`).
 - **Patient details:** URNs and initials are cleared 4 weeks after the claim is marked as sent.
 
 ---

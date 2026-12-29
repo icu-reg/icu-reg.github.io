@@ -5,13 +5,14 @@
   const OT = 'overtime-log-v1', OC = 'oncall-log-v1', SECTION = 'ot-last-section', SAVED = 'ot-hospital-';
   // Workplaces the app has a claim form for. More hospitals can be added here as their forms arrive.
   // Monash Health has only its recall form, so Monash doctors get the on-call section alone.
-  const LIST = [['alfred', 'Bayside Health - Alfred'], ['monash', 'Monash Health'], ['grampians', 'Grampians Health']];
+  const LIST = [['alfred', 'Bayside Health - Alfred'], ['monash', 'Monash Health'], ['grampians', 'Grampians Health'],
+    ['rmh', 'Royal Melbourne Hospital']];
   // The other health services covered by the EBA (Doctors in Training agreement 2022-2026, Appendix 1). Not set up yet:
   // each needs its recall claim form and pay cycle.
   const PENDING = ['Albury Wodonga Health (Wodonga)', 'Austin Health', 'Bairnsdale Regional Health Service', 'Barwon Health',
     'Bass Coast Health', 'Bendigo Health', 'Calvary Health Care Bethlehem', 'Central Gippsland Health', 'East Grampians Health Service',
     'Eastern Health', 'Echuca Regional Health', 'Forensicare', 'Gippsland Southern Health Service', 'Goulburn Valley Health',
-    'Latrobe Regional Hospital', 'Melbourne Health (Royal Melbourne Hospital)', 'Mercy Hospitals Victoria',
+    'Latrobe Regional Hospital', 'Mercy Hospitals Victoria',
     'Mildura Base Public Hospital', 'NCN Health', 'Northeast Health Wangaratta', 'Northern Health', 'Peninsula Health',
     'Peter MacCallum Cancer Institute', 'Portland District Health', 'Royal Children’s Hospital', 'Royal Victorian Eye and Ear Hospital',
     'Royal Women’s Hospital', 'South West Healthcare', 'St Vincent’s Hospital Melbourne', 'Swan Hill District Health',
@@ -26,9 +27,8 @@
   ]);
   // Grampians Health pay fortnights: one ran 4-17 August 2025 (a week out from the Alfred's).
   const GRAMPIANS_PERIOD_END = '2025-08-17';
-  // Royal Melbourne Hospital: the last day of any pay fortnight. Until it's filled in, RMH isn't offered.
-  const RMH_PERIOD_END = '';
-  if (RMH_PERIOD_END) { LIST.push(['rmh', 'Royal Melbourne Hospital']); PENDING.splice(PENDING.findIndex((h) => /Royal Melbourne/.test(h)), 1); }
+  // Royal Melbourne Hospital: pay fortnights assumed to be the same as the Alfred's (one ended 29 November 2026).
+  const RMH_PERIOD_END = '2026-11-29';
   // These have one form for overtime and on call, and their own pay fortnights.
   const PERIOD_END = { grampians: GRAMPIANS_PERIOD_END, rmh: RMH_PERIOD_END };
   const SHORT = { alfred: 'Alfred', monash: 'Monash Health', grampians: 'Grampians Health', rmh: 'Royal Melbourne' };

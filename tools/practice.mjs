@@ -65,7 +65,7 @@ const runtime = () => {
   const at = (h) => new Date(Date.now() + h * 36e5).toISOString();
   const day = (n) => { const d = new Date(Date.now() - n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const start = {
-    registrar: ['Registrar', 'reg3', 'alfred'], oncall: ['Registrar, on call now', 'reg3', 'alfred'], monash: ['Monash registrar', 'reg3', 'monash'], grampians: ['Grampians registrar', 'reg3', 'grampians'],
+    registrar: ['Registrar', 'reg3', 'alfred'], oncall: ['Registrar, on call now', 'reg3', 'alfred'], monash: ['Monash registrar', 'reg3', 'monash'], grampians: ['Grampians registrar', 'reg3', 'grampians'], rmh: ['Royal Melbourne registrar', 'reg3', 'rmh'],
     hmo: ['HMO (overtime only)', 'hmo2', 'alfred'], fresh: ['New user: set-up'],
   };
   let who = 'registrar';
