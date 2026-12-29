@@ -1289,6 +1289,7 @@
   // ---------- sending ----------
   let pendingSend = null;
   const usualTo = () => (isRmh() ? window.Rmh.PAY_TO : isGrampians() ? GRAMPIANS_TO : DEFAULT_TO);
+  const several = () => /[,;]/.test(recipient()); // more than one address
   const recipient = () => (state.settings.emailTo || '').trim() || usualTo();
 
   // ---------- Grampians Health and Royal Melbourne: one claim for overtime and on call ----------
@@ -1478,13 +1479,13 @@
         <ol class="send-steps">
           ${p.typing ? `<li><span class="n">1</span><label class="field" style="flex:1;margin:0"><span>Send it to (remembered)</span>
             <input type="email" inputmode="email" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" data-setting="emailTo" value="${esc(state.settings.emailTo)}" placeholder="Email address"></label></li>`
-            : `<li class="addr-step"><span class="n">1</span><div><b>Copy the email address</b></div>
+            : `<li class="addr-step"><span class="n">1</span><div><b>Copy the email address${several() ? 'es' : ''}</b></div>
             <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button>
-            <span class="addr">${esc(recipient())}</span></li>`}
-          ${isCombined() ? `<li class="addr-other"><button type="button" class="link small" data-act="${p.typing ? 'usual-address' : 'type-address'}">${p.typing ? `Use ${usualTo()}` : 'Type a different address'}</button></li>` : ''}
+            <span class="addr">${recipient().split(/[,;]\s*/).filter(Boolean).map(esc).join('<br>')}</span></li>`}
+          ${isCombined() ? `<li class="addr-other"><button type="button" class="link small" data-act="${p.typing ? 'usual-address' : 'type-address'}">${p.typing ? (isRmh() ? 'Use the usual addresses' : `Use ${usualTo()}`) : 'Type a different address'}</button></li>` : ''}
           <li><span class="n">2</span><div><b>Open email</b></div>
             <button type="button" class="btn primary" data-act="share-claim" id="share-btn" ${wait}>${ready ? 'Open' : 'Wait…'}</button></li>
-          <li><span class="n">3</span><div><b>Paste the address into “To”</b></div></li>
+          <li><span class="n">3</span><div><b>Paste the address${several() ? 'es' : ''} into “To”</b></div></li>
           <li><span class="n">4</span><div><b>Send</b></div></li>
         </ol>
         <button type="button" class="link" data-act="send-view" data-view="choose">‹ Back</button>`;
@@ -1529,7 +1530,8 @@
   function shareClaim() {
     const p = pendingSend;
     if (!p || !p.file) return;
-    if (p.typing && !/^\S+@\S+\.\S+$/.test((state.settings.emailTo || '').trim())) { toast('Check the email address'); $('#sheet [data-setting=emailTo]')?.focus(); return; }
+    const typed = (state.settings.emailTo || '').split(/[,;\s]+/).filter(Boolean);
+    if (p.typing && !(typed.length && typed.every((x) => /^[^@]+@[^@]+\.[^@]+$/.test(x)))) { toast('Check the email address'); $('#sheet [data-setting=emailTo]')?.focus(); return; }
     copyText(recipient());
     countClaim(p);
     if (navigator.canShare && navigator.canShare({ files: [p.file] })) {
@@ -1543,7 +1545,7 @@
   // Computers and browsers that cannot attach: save the PDF and open a pre-addressed email.
   function fallbackEmail(p) {
     download(p.file, p.meta.filename);
-    const url = `mailto:${encodeURIComponent(recipient())}?subject=${encodeURIComponent(p.meta.subject)}&body=${encodeURIComponent(p.meta.body + '\n\n(The claim form PDF has been saved to your downloads — please attach it.)')}`;
+    const url = `mailto:${recipient().split(/[,;\s]+/).filter(Boolean).map(encodeURIComponent).join(',')}?subject=${encodeURIComponent(p.meta.subject)}&body=${encodeURIComponent(p.meta.body + '\n\n(The claim form PDF has been saved to your downloads — please attach it.)')}`;
     setTimeout(() => { location.href = url; }, 400);
     setTimeout(askIfSent, 1200);
   }
@@ -1801,7 +1803,7 @@
     'copy-to'() {
       const ok = copyText(recipient());
       const b = $('#copy-btn'); if (ok && b) { b.textContent = 'Copied ✓'; b.classList.add('copied'); }
-      toast(ok ? 'Address copied' : recipient());
+      toast(ok ? `Address${several() ? 'es' : ''} copied` : recipient());
     },
     'mark-sent'() {
       if (!pendingSend) return;

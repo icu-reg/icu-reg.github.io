@@ -27,8 +27,8 @@
   ]);
   // Grampians Health pay fortnights: one ran 4-17 August 2025 (a week out from the Alfred's).
   const GRAMPIANS_PERIOD_END = '2025-08-17';
-  // Royal Melbourne Hospital: pay fortnights assumed to be the same as the Alfred's (one ended 29 November 2026).
-  const RMH_PERIOD_END = '2026-11-29';
+  // Royal Melbourne Hospital: pay fortnights are the same as the Alfred's (paid 16 December 2026 for 30 November-13 December).
+  const RMH_PERIOD_END = '2026-12-13';
   // These have one form for overtime and on call, and their own pay fortnights.
   const PERIOD_END = { grampians: GRAMPIANS_PERIOD_END, rmh: RMH_PERIOD_END };
   const SHORT = { alfred: 'Alfred', monash: 'Monash Health', grampians: 'Grampians Health', rmh: 'Royal Melbourne' };

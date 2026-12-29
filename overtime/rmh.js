@@ -2,7 +2,7 @@
    Fills in the blank form (form/rmh-claim.pdf). Positions are in points from the page's bottom left corner. */
 (() => {
   'use strict';
-  const PAY_TO = 'MHPayData@mh.org.au';
+  const PAY_TO = 'MHPayData@mh.org.au, rmh-mwu@mh.org.au'; // payroll and medical workforce: claims go to both
   // Overtime reasons as numbered on the form. "Other" (5) is spelled out in the comments.
   const REASONS = {
     1: { short: 'Clinical need', desc: '' }, 2: { short: 'Ward round / handover', desc: '' }, 3: { short: 'Theatre case', desc: '' },
