@@ -3,7 +3,7 @@
   'use strict';
 
   const KEY = 'overtime-log-v1';
-  const formUrl = () => ({ grampians: 'form/grampians-claim.pdf', rmh: 'form/rmh-claim.pdf' }[state.settings.workplace] || 'form/unrostered-overtime-claim.pdf');
+  const formUrl = () => ({ grampians: 'form/grampians-claim.pdf', rmh: 'form/rmh-claim.pdf', austin: 'form/austin-overtime.pdf' }[state.settings.workplace] || 'form/unrostered-overtime-claim.pdf');
   const DEFAULT_TO = 'medicalrosters@alfred.org.au';
   const GRAMPIANS_TO = 'MedWorkBallarat@gh.org.au';
   const ROWS_PER_FORM = 6;
@@ -47,7 +47,7 @@
   const isGrampians = () => state.settings.workplace === 'grampians';
   // Royal Melbourne: one form too, with its own reasons (see rmh.js).
   const isRmh = () => state.settings.workplace === 'rmh';
-  // Austin: one form for overtime and calls, another for the on-call periods, sent together (see austin.js).
+  // Austin: one form for overtime, recalls and phone calls (see austin.js).
   const isAustin = () => state.settings.workplace === 'austin';
   const isCombined = () => isGrampians() || isRmh() || isAustin();
   const asksUrn = () => isRmh() || isAustin();
@@ -1276,14 +1276,13 @@
     const who = (st.name || '').trim();
     const shortDay = (d) => parseDate(d).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
     const dates = first === last ? shortDay(first) : `${shortDay(first)} to ${shortDay(last)}`;
-    const parts = [entries.length ? 'overtime' : '', callsOf(shifts).length ? 'recall' : '', shifts.length ? 'on-call' : ''].filter(Boolean);
-    const kind = isAustin() ? parts.join(', ').replace(/, ([^,]*)$/, ' and $1') : !shifts.length ? 'overtime' : entries.length ? 'overtime and recall' : 'recall';
+    const kind = !shifts.length ? 'overtime' : entries.length ? 'overtime and recall' : 'recall';
     const subject = `${isCombined() ? kind[0].toUpperCase() + kind.slice(1) : 'Unrostered overtime'} claim – ${who || 'Doctor'} – ${dates}`;
     // Gmail on iPhone joins these lines into one: "Hello MWU - please see the attached overtime form, Many thanks, Name"
     // Gmail joins the lines: "Hello MWU - please see the attached overtime form. Reason for late submission: … Many thanks, Name"
     const extra = isCombined() ? [isGrampians() ? travelText(shifts) : '', lateReason ? `Reason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.` : ''].filter(Boolean).join('\n\n') : '';
     const body = isCombined()
-      ? `Hello - please see the attached ${kind} claim form${isAustin() && parts.length > 1 ? 's' : ''}${extra ? `.\n\n${extra}\n\n` : ',\n\n'}Many thanks,\n${who}` : lateReason
+      ? `Hello - please see the attached ${kind} claim form${extra ? `.\n\n${extra}\n\n` : ',\n\n'}Many thanks,\n${who}` : lateReason
       ? `Hello MWU - please see the attached overtime form.\n\nReason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.\n\nMany thanks,\n${who}`
       : `Hello MWU - please see the attached overtime form,\n\nMany thanks,\n${who}`;
     const filename = `${subject.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
@@ -1304,10 +1303,8 @@
     return d.shifts.filter((s) => s.end && new Date(s.end) <= new Date() && !s.sentAt && (ticksOnCall() || d.calls.some((c) => c.shiftId === s.id)));
   };
   // RMH: on-calls that aren't in RosterOn are ticked on the form, one day for each 24 hours or part of them.
-  // Austin: every on-call has its own row on the on-call form.
-  const ticksOnCall = () => isAustin() || (isRmh() && state.settings.rosterOn === 'no');
+  const ticksOnCall = () => isRmh() && state.settings.rosterOn === 'no';
   function onCallDays(shifts) {
-    if (isAustin()) return shifts.map((s) => ({ date: isoDate(s.start), hours: (new Date(s.end) - new Date(s.start)) / 36e5 }));
     const days = new Map();
     if (ticksOnCall()) shifts.forEach((s) => {
       const end = new Date(s.end).getTime();
@@ -1369,7 +1366,7 @@
     const sheets = new Map(), st = state.settings;
     const sheet = (date) => {
       const { end } = payPeriod(date);
-      if (!sheets.has(end)) sheets.set(end, { periodEnd: end, rows: [], onCall: [], trips: [] });
+      if (!sheets.has(end)) sheets.set(end, { periodEnd: end, rows: [], trips: [] });
       return sheets.get(end);
     };
     [...entries.map((e) => { const r = grampiansRow(e); return { ...r, type: 'O', urn: (e.urn || '').trim(), mins: minutesOf(e) }; }), ...callsOf(shifts).map((c) => {
@@ -1382,13 +1379,10 @@
       s.rows.push({ ...r, date: ddmm(r.date), what: [r.what, r.urn ? `UR ${r.urn}` : ''].filter(Boolean).join(' – ') });
       if (r.km) s.trips.push(`${ddmm(r.date)}: ${r.km}`);
     });
-    const at = (t) => ({ date: ddmm(isoDate(t)), day: new Date(t).toLocaleDateString('en-AU', { weekday: 'long' }), time: hhmm(t) });
-    [...shifts].sort((a, b) => a.start.localeCompare(b.start)).forEach((s) => sheet(isoDate(s.start)).onCall.push({ from: at(s.start), to: at(s.end), mins: Math.round((new Date(s.end) - new Date(s.start)) / 60000) }));
     const sorted = [...sheets.values()].sort((a, b) => a.periodEnd.localeCompare(b.periodEnd));
     sorted.forEach((s) => { s.comments = s.trips.length ? `Travel for recall (own car): ${s.trips.join('; ')}` : ''; });
-    const forms = await Promise.all(window.Austin.FORMS.map(async (u) => { const res = await fetch(u); if (!res.ok) throw new Error('form'); return res.arrayBuffer(); }));
     const lv = level(st.level);
-    return window.Austin.buildPdf(forms, sorted, st, { unit, classification: lv ? `${lv[1]} (${lv[4]})` : '' }, submitted);
+    return window.Austin.buildPdf(await template(), sorted, st, { unit, classification: lv ? `${lv[1]} (${lv[4]})` : '' }, submitted);
   }
   function buildCombinedPdf(entries, shifts, unit, submitted) {
     if (isAustin()) return buildAustinPdf(entries, shifts, unit, submitted);
@@ -1441,7 +1435,7 @@
     const n = (k, word) => (k ? `${k} ${word}${k === 1 ? '' : 's'}` : '');
     const ticks = onCallDays(p.shifts).length;
     const ends = [...new Set(claimDays(p.entries, p.shifts).map((d) => payPeriod(d).end))].sort();
-    return `<p><b>${[n(p.entries.length, 'overtime day'), n(phones, 'phone call'), n(recalls, 'recall'), n(ticks, isAustin() ? 'on-call' : 'on-call day')].filter(Boolean).join(' · ')}</b></p>
+    return `<p><b>${[n(p.entries.length, 'overtime day'), n(phones, 'phone call'), n(recalls, 'recall'), n(ticks, 'on-call day')].filter(Boolean).join(' · ')}</b></p>
       <p class="muted small" style="margin-top:2px">Pay period ending ${ends.map((d) => esc(shortDate(d))).join(' and ')}${ends.length > 1 ? ' (a sheet for each)' : ''}</p>`;
   }
   // Opened from the on-call section: '?claim=all' or the on-calls picked there. Closing goes back.

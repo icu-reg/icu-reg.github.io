@@ -1,8 +1,8 @@
 // Offline support for the Overtime app: network first (so updates arrive), cached copy when offline.
-const CACHE = 'overtime-v91';
+const CACHE = 'overtime-v92';
 const SHELL = [
   './', 'index.html', 'app.js', 'hospital.js', 'usage.js', 'contact.js', 'screen.js', 'grampians.js', 'rmh.js', 'austin.js', 'overtime.css', 'manifest.webmanifest',
-  'form/unrostered-overtime-claim.pdf', 'form/grampians-claim.pdf', 'form/rmh-claim.pdf', 'form/austin-overtime.pdf', 'form/austin-oncall.pdf',
+  'form/unrostered-overtime-claim.pdf', 'form/grampians-claim.pdf', 'form/rmh-claim.pdf', 'form/austin-overtime.pdf',
   'icons/vic-claims-180.png', 'icons/vic-claims-192.png', 'icons/vic-claims-512.png',
   '../styles.css', '../vendor/pdf-lib.min.js', '../vendor/qrcode.js',
   'oncall/', '../app.js', '../vendor/jspdf.umd.min.js', '../vendor/jspdf.plugin.autotable.min.js',

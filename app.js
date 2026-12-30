@@ -1482,8 +1482,7 @@
   const dueText = (d) => `${d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })}, 9am`;
   // Finished on-call periods with calls on them that haven't been sent yet.
   // RMH on-calls that aren't in RosterOn are ticked on the form, so they count even without a call.
-  // Austin has a form for the on-calls themselves, so there they always count.
-  const ticksOnCall = () => isAustin() || (isRmh() && otSettings().rosterOn === 'no');
+  const ticksOnCall = () => isRmh() && otSettings().rosterOn === 'no';
   const unsentShifts = () => state.shifts.filter((s) => isOver(s) && !s.sentAt && (ticksOnCall() || shiftCalls(s.id).length))
     .sort((a, b) => a.start.localeCompare(b.start));
   let pendingSend = null;

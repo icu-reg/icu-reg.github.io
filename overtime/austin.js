@@ -1,21 +1,18 @@
-/* Austin Health has two claim forms: overtime, recalls and phone calls go on one (form/austin-overtime.pdf) and the on-call
-   periods on the other (form/austin-oncall.pdf). Both go in one PDF. Positions are in points from the page's top left corner. */
+/* Austin Health: one claim form for overtime, recalls and phone calls (form/austin-overtime.pdf).
+   Positions are in points from the page's top left corner. */
 (() => {
   'use strict';
-  const FORMS = ['form/austin-overtime.pdf', 'form/austin-oncall.pdf'];
   const OT_Y = [208.8, 232.2, 255.5, 280, 303.8, 328.5, 352.8, 376.8];
-  const OC_Y = [232.2, 252.2, 272.8, 293.2, 313.5, 334.8, 355, 375.2, 395.2, 415.8, 436, 456.2];
   // The boxes across the top and the signature line: left edge of each column, and each row's top and bottom.
-  const TOP = [{ x: [206, 572], w: [240, 214], y: [[77.5, 99.8], [99.8, 121], [121, 142.5]], sign: [206, 414.8, 437.8, 526] },
-    { x: [190, 565], w: [258, 238], y: [[60.2, 84], [84, 107.2], [107.2, 130.8]], sign: [205, 477.2, 500.8, 559] }];
+  const TOP = { x: [206, 572], w: [240, 214], y: [[77.5, 99.8], [99.8, 121], [121, 142.5]], sign: [206, 414.8, 437.8, 526] };
   const dmy = (iso) => { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; };
   const hrs = (mins) => String(Math.round(mins / 0.6) / 100);
 
-  // sheets: [{ periodEnd, rows: [{ date, type, what, start, end, mins }], onCall: [{ from, to: { date, day, time }, mins }], comments }]
-  async function buildPdf([otBytes, ocBytes], sheets, person, extra, submitted) {
+  // sheets: [{ periodEnd, rows: [{ date, type, what, start, end, mins }], comments }]
+  async function buildPdf(bytes, sheets, person, extra, submitted) {
     const { PDFDocument, StandardFonts } = window.PDFLib;
-    const src = [await PDFDocument.load(otBytes), await PDFDocument.load(ocBytes)], out = await PDFDocument.create();
-    out.setTitle('Doctors in Training claim forms');
+    const src = await PDFDocument.load(bytes), out = await PDFDocument.create();
+    out.setTitle('Doctors in Training Overtime / Recall Claim Form');
     const font = await out.embedFont(StandardFonts.Helvetica);
     let sig = null;
     if (person.signature) { try { sig = await out.embedPng(person.signature); } catch { /* the typed name is used instead */ } }
@@ -23,11 +20,11 @@
       for (const x of [c, c.normalize('NFD')[0], { Ł: 'L', ł: 'l', Đ: 'D', đ: 'd', ı: 'i' }[c] || '?']) { try { font.encodeText(x); return x; } catch { /* next */ } }
       return '?';
     }).join('');
-    // A page of one of the forms, with the details every page has.
-    async function page(kind, periodEnd) {
-      const [pg] = await out.copyPages(src[kind], [0]);
+    // A page of the form, with the details every page has.
+    async function page(periodEnd) {
+      const [pg] = await out.copyPages(src, [0]);
       out.addPage(pg);
-      const H = pg.getHeight(), t = TOP[kind];
+      const H = pg.getHeight(), t = TOP;
       const put = (text, x, y, max, size = 10.5, centre = false) => {
         const s0 = safe(text);
         let s = size;
@@ -57,9 +54,9 @@
       return { put, wrap };
     }
     for (const sheet of sheets) {
-      const nOt = OT_Y.length - 1, nOc = OC_Y.length - 1;
+      const nOt = OT_Y.length - 1;
       for (let i = 0; i < sheet.rows.length; i += nOt) {
-        const { put, wrap } = await page(0, sheet.periodEnd), rows = sheet.rows.slice(i, i + nOt);
+        const { put, wrap } = await page(sheet.periodEnd), rows = sheet.rows.slice(i, i + nOt);
         rows.forEach((r, n) => {
           const mid = (OT_Y[n] + OT_Y[n + 1]) / 2, y = mid + 3.6;
           put(r.date, 91.5, y, 76, 10.5, true); put(r.type, 166.2, y, 60, 11, true);
@@ -70,17 +67,8 @@
         const total = hrs(rows.reduce((t, r) => t + r.mins, 0));
         wrap([`${total} hour${total === '1' ? '' : 's'}`, i === 0 ? sheet.comments : ''].filter(Boolean).join('. '), 192, 386, 455, 16, 10);
       }
-      for (let i = 0; i < sheet.onCall.length; i += nOc) {
-        const { put } = await page(1, sheet.periodEnd);
-        sheet.onCall.slice(i, i + nOc).forEach((r, n) => {
-          const y = (OC_Y[n] + OC_Y[n + 1]) / 2 + 3.6, c = (v, x, w) => put(v, x, y, w, 10.5, true);
-          c(r.from.date, 59.5, 60); c(r.from.day, 130, 70); c(r.from.time, 205, 70);
-          c(r.to.date, 279, 64); c(r.to.day, 349.5, 66); c(r.to.time, 420.3, 64);
-          c(hrs(r.mins), 491, 66); c('GOC', 564, 68);
-        });
-      }
     }
     return out.save();
   }
-  window.Austin = { FORMS, buildPdf };
+  window.Austin = { buildPdf };
 })();
