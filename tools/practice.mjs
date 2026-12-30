@@ -7,7 +7,7 @@ const data = (p, type) => `data:${type};base64,${rd(new URL(p, root)).toString('
 const icon = data('overtime/icons/vic-claims-192.png', 'image/png');
 const adapt = (js) => js
   .replace(/\blocalStorage\b/g, '__store').replace(/(?<![\w.'"-])location\b(?=[.\)])/g, '__loc')
-  .replace(/\bhistory\.replaceState\(/g, '__hist(').replace(/\bfetch\(formUrl\(\)\)/g, '__form(formUrl())')
+  .replace(/\bhistory\.replaceState\(/g, '__hist(').replace(/\bfetch\((formUrl\(\)|u)\)/g, '__form($1)')
   .replace(/(?:\.\.\/)*icons\/(?:vic-claims|icon)-\d+\.png/g, icon);
 const safe = (js) => js.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
 
@@ -65,7 +65,7 @@ const runtime = () => {
   const at = (h) => new Date(Date.now() + h * 36e5).toISOString();
   const day = (n) => { const d = new Date(Date.now() - n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const start = {
-    registrar: ['Registrar', 'reg3', 'alfred'], oncall: ['Registrar, on call now', 'reg3', 'alfred'], monash: ['Monash registrar', 'reg3', 'monash'], grampians: ['Grampians registrar', 'reg3', 'grampians'], rmh: ['Royal Melbourne registrar', 'reg3', 'rmh'],
+    registrar: ['Registrar', 'reg3', 'alfred'], oncall: ['Registrar, on call now', 'reg3', 'alfred'], monash: ['Monash registrar', 'reg3', 'monash'], grampians: ['Grampians registrar', 'reg3', 'grampians'], rmh: ['Royal Melbourne registrar', 'reg3', 'rmh'], austin: ['Austin registrar', 'reg3', 'austin'],
     hmo: ['HMO (overtime only)', 'hmo2', 'alfred'], fresh: ['New user: set-up'],
   };
   let who = 'registrar';

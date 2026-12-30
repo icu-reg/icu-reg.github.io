@@ -913,7 +913,7 @@
       <p class="muted small" style="margin:-6px 4px 0">Rates from the AMA Victoria Doctors in Training Agreement 2022–2026 (as at ${RATES_FROM}) plus the 6% MOU increase. Each day: first 2 hours at 150%, then 200%.</p>
       ${isRegistrar() ? onCallSettings() : ''}
       <h2 class="section-title">Email</h2>
-      ${f('emailTo', 'Send claims to', `type="email" inputmode="email" autocapitalize="off" placeholder="${usualTo()}"`)}
+      ${f('emailTo', 'Send claims to', `type="email" inputmode="email" autocapitalize="off" placeholder="${usualTo() || 'Where your claims go'}"`)}
       <h2 class="section-title">Signature</h2>
       <div class="card center">
         ${st.signature ? `<img class="sigpreview" src="${esc(st.signature)}" alt="Your signature">
@@ -1292,7 +1292,8 @@
 
   // ---------- sending ----------
   let pendingSend = null;
-  const usualTo = () => (isRmh() ? window.Rmh.PAY_TO : isAustin() ? Hospitals.AUSTIN_TO : isGrampians() ? GRAMPIANS_TO : DEFAULT_TO);
+  // Austin has no set address: each person types theirs in the first time.
+  const usualTo = () => (isRmh() ? window.Rmh.PAY_TO : isAustin() ? '' : isGrampians() ? GRAMPIANS_TO : DEFAULT_TO);
   const several = () => /[,;]/.test(recipient()); // more than one address
   const recipient = () => (state.settings.emailTo || '').trim() || usualTo();
 
@@ -1486,7 +1487,7 @@
   async function openSend(entries, unit = '', lateReason = '', shifts = []) {
     if (!entries.length && !shifts.length) { toast('Nothing to send'); return; }
     const meta = claimMeta(entries, lateReason, shifts);
-    pendingSend = { entries, shifts, meta, file: null, view: 'choose', failed: false, unit, lateReason };
+    pendingSend = { entries, shifts, meta, file: null, view: 'choose', failed: false, unit, lateReason, typing: !recipient() };
     openSheet('Claim form', '', null);
     renderSend();
     try {
@@ -1517,7 +1518,7 @@
             : `<li class="addr-step"><span class="n">1</span><div><b>Copy the email address${several() ? 'es' : ''}</b></div>
             <button type="button" class="btn soft" data-act="copy-to" id="copy-btn">Copy</button>
             <span class="addr">${recipient().split(/[,;]\s*/).filter(Boolean).map(esc).join('<br>')}</span></li>`}
-          ${isCombined() ? `<li class="addr-other"><button type="button" class="link small" data-act="${p.typing ? 'usual-address' : 'type-address'}">${p.typing ? (isRmh() ? 'Use the usual addresses' : `Use ${usualTo()}`) : 'Type a different address'}</button></li>` : ''}
+          ${isCombined() && (usualTo() || !p.typing) ? `<li class="addr-other"><button type="button" class="link small" data-act="${p.typing ? 'usual-address' : 'type-address'}">${p.typing ? (isRmh() ? 'Use the usual addresses' : `Use ${usualTo()}`) : 'Type a different address'}</button></li>` : ''}
           <li><span class="n">2</span><div><b>Open email</b></div>
             <button type="button" class="btn primary" data-act="share-claim" id="share-btn" ${wait}>${ready ? 'Open' : 'Wait…'}</button></li>
           <li><span class="n">3</span><div><b>Paste the address${several() ? 'es' : ''} into “To”</b></div></li>

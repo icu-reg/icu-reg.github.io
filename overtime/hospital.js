@@ -6,10 +6,10 @@
   // Workplaces the app has a claim form for. More hospitals can be added here as their forms arrive.
   // Monash Health has only its recall form, so Monash doctors get the on-call section alone.
   const LIST = [['alfred', 'Bayside Health - Alfred'], ['monash', 'Monash Health'], ['grampians', 'Grampians Health'],
-    ['rmh', 'Royal Melbourne Hospital']];
+    ['rmh', 'Royal Melbourne Hospital'], ['austin', 'Austin Health']];
   // The other health services covered by the EBA (Doctors in Training agreement 2022-2026, Appendix 1). Not set up yet:
   // each needs its recall claim form and pay cycle.
-  const PENDING = ['Albury Wodonga Health (Wodonga)', 'Austin Health', 'Bairnsdale Regional Health Service', 'Barwon Health',
+  const PENDING = ['Albury Wodonga Health (Wodonga)', 'Bairnsdale Regional Health Service', 'Barwon Health',
     'Bass Coast Health', 'Bendigo Health', 'Calvary Health Care Bethlehem', 'Central Gippsland Health', 'East Grampians Health Service',
     'Eastern Health', 'Echuca Regional Health', 'Forensicare', 'Gippsland Southern Health Service', 'Goulburn Valley Health',
     'Latrobe Regional Hospital', 'Mercy Hospitals Victoria',
@@ -29,9 +29,8 @@
   const GRAMPIANS_PERIOD_END = '2025-08-17';
   // Royal Melbourne Hospital: pay fortnights are the same as the Alfred's (paid 16 December 2026 for 30 November-13 December).
   const RMH_PERIOD_END = '2026-12-13';
-  // Austin Health: the last day of any pay fortnight, and where claims go. Not offered until both are filled in.
-  const AUSTIN_PERIOD_END = '', AUSTIN_TO = '';
-  if (AUSTIN_PERIOD_END && AUSTIN_TO) { LIST.push(['austin', 'Austin Health']); PENDING.splice(PENDING.indexOf('Austin Health'), 1); }
+  // Austin Health: one pay fortnight ran 7-20 December 2026 (a week out from the Alfred's).
+  const AUSTIN_PERIOD_END = '2026-12-20';
   // These have one claim for overtime and on call, and their own pay fortnights.
   const PERIOD_END = { grampians: GRAMPIANS_PERIOD_END, rmh: RMH_PERIOD_END, austin: AUSTIN_PERIOD_END };
   const SHORT = { alfred: 'Alfred', monash: 'Monash Health', grampians: 'Grampians Health', rmh: 'Royal Melbourne', austin: 'Austin Health' };
@@ -151,5 +150,5 @@
     LIST.forEach(([id]) => { const kept = read(SAVED + id); if (kept && [clearOldPatients(kept.oncall), clearOldOvertime(kept.overtime)].some(Boolean)) localStorage.setItem(SAVED + id, JSON.stringify(kept)); });
   } catch {}
 
-  window.Hospitals = { DISCLAIMER, PERIOD_END, AUSTIN_TO, PUBLIC_HOLIDAYS, LIST, PENDING, paidInfo, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved, eraseEverything, newRequest };
+  window.Hospitals = { DISCLAIMER, PERIOD_END, PUBLIC_HOLIDAYS, LIST, PENDING, paidInfo, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved, eraseEverything, newRequest };
 })();
