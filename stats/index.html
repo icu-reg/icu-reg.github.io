@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Locked</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f3f4f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11141f" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="VC Stats">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/stats-180.png">
+<link rel="icon" type="image/png" href="icons/stats-192.png">
+<style id="lock-css">
+:root { color-scheme: light dark; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: light-dark(#f3f4f9, #11141f); color: light-dark(#161a2b, #eceef8); font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+form { width: min(320px, 100vw - 48px); display: grid; gap: 14px; text-align: center; }
+h1 { margin: 0; font-size: 22px; }
+input, button { font: inherit; box-sizing: border-box; width: 100%; min-height: 52px; border-radius: 14px; }
+input { padding: 0 14px; text-align: center; color: inherit; border: 1px solid light-dark(#b9bfd6, #454d6b); background: light-dark(#fff, #1b2030); }
+button { border: 0; font-weight: 600; background: light-dark(#3a4fb3, #7f93f0); color: light-dark(#fff, #0d1230); }
+button:disabled { opacity: .6; }
+p { margin: 0; min-height: 24px; color: light-dark(#a3231b, #ff9a90); }
+.user { position: absolute; width: 1px; height: 1px; min-height: 0; opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<form id="lock">
+  <h1>Locked</h1>
+  <input class="user" name="username" value="VC Stats" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
+  <input id="code" type="password" aria-label="Passcode" placeholder="Passcode" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+  <button>Unlock</button>
+  <p id="msg" role="alert"></p>
+</form>
+<script src="locked.js"></script>
+<script>
+// The page itself is scrambled in locked.js, and only the right passcode can unscramble it. What the page saves on this phone
+// (the GoatCounter key and the last numbers) is scrambled with the passcode too. See tools/lock-stats.mjs.
+(() => {
+  'use strict';
+  const SAVED = 'vc-stats-vault', OLD = ['vc-stats-key', 'vc-stats-last'], L = window.LOCKED, $ = (id) => document.getElementById(id);
+  const un = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)), enc = new TextEncoder(), dec = new TextDecoder();
+  const b64 = (b) => { let s = ''; new Uint8Array(b).forEach((x) => { s += String.fromCharCode(x); }); return btoa(s); };
+  $('lock').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const button = document.querySelector('#lock button'), code = $('code').value.toLowerCase().replace(/[^a-z0-9]/g, '');
+    button.disabled = true; $('msg').textContent = '';
+    let key, page;
+    try {
+      const raw = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveKey']);
+      key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: un(L.salt), iterations: L.rounds }, raw, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      page = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un(L.iv) }, key, un(L.data))));
+    } catch {
+      button.disabled = false; $('code').value = ''; $('code').focus(); $('msg').textContent = 'That passcode isn’t right.';
+      return;
+    }
+    let saved = {};
+    try { const v = JSON.parse(localStorage.getItem(SAVED)); if (v) saved = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un(v.iv) }, key, un(v.data)))); } catch {}
+    let queue = Promise.resolve();
+    const write = () => { const text = JSON.stringify(saved); queue = queue.then(async () => {
+      const iv = crypto.getRandomValues(new Uint8Array(12)), data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(text));
+      localStorage.setItem(SAVED, JSON.stringify({ iv: b64(iv), data: b64(data) }));
+    }).catch(() => {}); };
+    // From when the page had no passcode.
+    try { OLD.forEach((k) => { const v = localStorage.getItem(k); if (v !== null) { if (!(k in saved)) saved[k] = v; localStorage.removeItem(k); write(); } }); } catch {}
+    window.VAULT = { get: (k) => (k in saved ? saved[k] : null), set: (k, v) => { saved[k] = v; write(); }, del: (k) => { delete saved[k]; write(); } };
+    $('lock-css').textContent = page.css;
+    document.title = 'Vic Claims stats';
+    document.body.innerHTML = '<header><h1>Vic Claims stats</h1><button id="refresh" class="link" hidden>Refresh</button></header><main id="view"></main>';
+    const s = document.createElement('script'); s.textContent = page.js; document.body.append(s);
+    // Locks again after five minutes away.
+    let left = 0;
+    document.addEventListener('visibilitychange', () => { if (document.hidden) left = Date.now(); else if (left && Date.now() - left > 3e5) location.reload(); });
+  });
+})();
+</script>
+</body>
+</html>
