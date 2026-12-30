@@ -43,4 +43,4 @@ Live at **https://icu-reg.github.io/overtime/**. For logging unrostered overtime
 
 ## Stats page
 
-`stats/` shows the anonymous GoatCounter totals, and is locked with a passcode. `stats/locked.js` is the scrambled page; `tools/lock-stats.mjs` makes it, or gets the original back. Never commit the passcode, a GoatCounter key or the unscrambled files.
+`stats/` shows the anonymous GoatCounter totals, and is locked with a passcode. `stats/locked.js` is the scrambled page; `tools/lock-stats.mjs` makes it, or gets the original back. To leave a phone out of the counts, tap the title at the top of Vic Claims seven times. Never commit the passcode, a GoatCounter key or the unscrambled files.

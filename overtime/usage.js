@@ -34,7 +34,10 @@
     g.count({ path, title: titleOf(path), event: true, no_session: true });
     setTimeout(() => { sending = false; flush(); }, 400);
   }
-  function add(...paths) { write([...read(), ...paths].slice(-90)); flush(); }
+  // The person who runs the app can leave their own phone out: tap the title at the top seven times.
+  // 'skipgc' is GoatCounter's own setting, so it stops counting app visits too.
+  const SKIP = 'skipgc', skipped = () => { try { return localStorage.getItem(SKIP) === 't'; } catch { return false; } };
+  function add(...paths) { if (skipped()) return; write([...read(), ...paths].slice(-90)); flush(); }
   const together = (path, s) => (YEARS[s.level] ? [`${path}-for-${s.workplace || 'alfred'}-${s.level}`] : []);
   const split = (path, s) => [path, `${path}-at-${s.workplace || 'alfred'}`, ...(YEARS[s.level] ? [`${path}-year-${s.level}`] : []), ...together(path, s)];
   const settings = () => (get('overtime-log-v1') || {}).settings || {};
@@ -88,4 +91,14 @@
   let tries = 0;
   const t = setInterval(() => { if ((window.goatcounter && window.goatcounter.count) || ++tries > 60) { clearInterval(t); flush(); } }, 500);
   window.addEventListener('online', flush);
+  let taps = [];
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#title')) { taps = []; return; }
+    taps = [...taps, Date.now()].filter((x) => Date.now() - x < 5000);
+    if (taps.length < 7) return;
+    taps = [];
+    if (!confirm(skipped() ? 'This phone is being left out of the usage counts. Start counting it again?'
+      : 'Leave this phone out of the usage counts? Everything else works as normal.')) return;
+    try { if (skipped()) localStorage.removeItem(SKIP); else { localStorage.setItem(SKIP, 't'); write([]); } } catch {}
+  });
 })();
