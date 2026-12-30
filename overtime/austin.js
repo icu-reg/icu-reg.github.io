@@ -46,7 +46,7 @@
         }
         lines.forEach((l, k) => put(l, x, mid + size * 0.35 + (k - (lines.length - 1) / 2) * size * 1.12, max, size));
       };
-      [[person.name, person.employeeId], [extra.unit, extra.costCentre], [dmy(periodEnd), extra.classification]].forEach((pair, r) => pair.forEach((v, c) =>
+      [[person.name, person.employeeId], [extra.unit, ''], [dmy(periodEnd), extra.classification]].forEach((pair, r) => pair.forEach((v, c) =>
         put(v, t.x[c], (t.y[r][0] + t.y[r][1]) / 2 + 4, t.w[c], 11)));
       const [sx, y0, y1, dx] = t.sign;
       if (sig) {

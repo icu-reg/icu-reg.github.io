@@ -379,7 +379,7 @@
   // Running totals of on-call pay: by pay fortnight (an on-call counts in the fortnight it started)
   // and for the clinical year from 1 February.
   function fortnightStart(d) {
-    const known = isCombined() && (otSettings().periodEnd || window.Hospitals.PERIOD_END[otSettings().workplace]);
+    const known = isCombined() && ((!isAustin() && otSettings().periodEnd) || window.Hospitals.PERIOD_END[otSettings().workplace]);
     const anchor = known ? new Date(known + 'T00:00') : new Date(2026, 10, 16), x = new Date(d); x.setHours(12, 0, 0, 0);
     if (known) anchor.setDate(anchor.getDate() + 1);
     const k = Math.floor(Math.round((x - anchor) / 864e5) / 14);

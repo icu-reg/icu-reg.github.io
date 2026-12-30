@@ -137,7 +137,7 @@
   function payPeriod(date) {
     const a = parseDate(PAY_ANCHOR);
     // Grampians and Royal Melbourne have their own fortnights; a date changed on the claim form takes over from the built-in one.
-    if (isCombined()) { a.setTime(parseDate(state.settings.periodEnd || Hospitals.PERIOD_END[state.settings.workplace])); a.setDate(a.getDate() + 1); }
+    if (isCombined()) { a.setTime(parseDate((!isAustin() && state.settings.periodEnd) || Hospitals.PERIOD_END[state.settings.workplace])); a.setDate(a.getDate() + 1); }
     const d = parseDate(date);
     const k = Math.floor(Math.round((d - a) / 864e5) / 14);
     const start = new Date(a); start.setDate(a.getDate() + k * 14);
@@ -1388,7 +1388,7 @@
     sorted.forEach((s) => { s.comments = s.trips.length ? `Travel for recall (own car): ${s.trips.join('; ')}` : ''; });
     const forms = await Promise.all(window.Austin.FORMS.map(async (u) => { const res = await fetch(u); if (!res.ok) throw new Error('form'); return res.arrayBuffer(); }));
     const lv = level(st.level);
-    return window.Austin.buildPdf(forms, sorted, st, { unit, costCentre: st.costCentre || '', classification: lv ? `${lv[1]} (${lv[4]})` : '' }, submitted);
+    return window.Austin.buildPdf(forms, sorted, st, { unit, classification: lv ? `${lv[1]} (${lv[4]})` : '' }, submitted);
   }
   function buildCombinedPdf(entries, shifts, unit, submitted) {
     if (isAustin()) return buildAustinPdf(entries, shifts, unit, submitted);
@@ -1414,19 +1414,17 @@
     const late = days.filter(isLateDay);
     openSheet('Claim form', `
       ${isAustin() ? `<label class="field"><span>Unit</span>
-        <input name="unit" value="${esc(st.claimUnit)}" autocapitalize="words" autocomplete="off" placeholder="e.g. Respiratory"></label>
-      <label class="field"><span>Cost centre (optional)</span>
-        <input name="costCentre" value="${esc(st.costCentre)}" autocomplete="off"></label>` : isRmh() ? `<label class="field"><span>Department</span>
+        <input name="unit" value="${esc(st.claimUnit)}" autocapitalize="words" autocomplete="off" placeholder="e.g. Respiratory"></label>` : isRmh() ? `<label class="field"><span>Department</span>
         <input name="unit" value="${esc(st.claimUnit)}" autocapitalize="words" autocomplete="off" placeholder="e.g. Respiratory"></label>` : `<label class="field"><span>Unit (optional)</span>
         <select name="unit"><option value="">Leave blank</option>${window.Grampians.units(st.level).map((u) => `<option value="${esc(u.name)}" ${st.claimUnit === u.name ? 'selected' : ''}>${esc(u.name)} (${u.code})</option>`).join('')}</select></label>`}
-      <label class="field"><span>Pay period ending</span>
+      ${isAustin() ? '' : `<label class="field"><span>Pay period ending</span>
         <input type="date" name="periodEnd" value="${payPeriod(latest).end}"></label>
-      <p class="muted small" style="margin:-6px 4px 0">Worked out for you. Change it if your payslip says something different.</p>
+      <p class="muted small" style="margin:-6px 4px 0">Worked out for you. Change it if your payslip says something different.</p>`}
       ${late.length ? `<p class="note" style="margin:14px 0 10px">${late.length === days.length ? 'This claim is' : 'Some of this claim is'} past the claim deadline (${esc(dueText(payPeriod(late[0])))})${isRmh() ? ', so expect it to be paid the following fortnight.</p>' : `.</p>
         <label class="field"><span>Reason for late submission</span>
           <textarea name="lateReason" rows="2" placeholder="e.g. On leave"></textarea></label>`}` : ''}
       <button type="submit" class="btn primary huge" style="margin-top:14px">Continue</button>`, (d) => {
-      st.claimUnit = String(d.unit || '').trim(); if ('costCentre' in d) st.costCentre = d.costCentre.trim(); if (d.periodEnd && d.periodEnd !== payPeriod(latest).end) st.periodEnd = d.periodEnd; save();
+      st.claimUnit = String(d.unit || '').trim(); if (d.periodEnd && d.periodEnd !== payPeriod(latest).end) st.periodEnd = d.periodEnd; save();
       // Checked again, as changing the pay period moves the deadline.
       const lateNow = !isRmh() && days.some(isLateDay), lateReason = lateNow ? String(d.lateReason || '').trim() : '';
       if (lateNow && !lateReason) {
