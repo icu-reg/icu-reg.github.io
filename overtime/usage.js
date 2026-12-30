@@ -5,7 +5,8 @@
   'use strict';
   const QUEUE = 'ot-usage-queue', PHONE = 'ot-usage-phone', LINK = 'ot-usage-link', REGISTERED = 'ot-usage-registered', TOGETHER = 'ot-usage-together', CLAIMED = 'ot-usage-claimed';
   const TITLES = { 'opened-link': 'Opened the link (once per browser)', 'added-to-home-screen': 'Added to Home Screen (once per phone)',
-    registered: 'Registered', 'first-claim': 'Made a first claim (once per phone)', 'claim-overtime': 'Overtime claims', 'claim-on-call': 'On-call claims' };
+    registered: 'Registered', 'first-claim': 'Made a first claim (once per phone)',
+    'first-claim-overtime': 'Made a first overtime claim (once per phone)', 'first-claim-on-call': 'Made a first on-call claim (once per phone)', 'claim-overtime': 'Overtime claims', 'claim-on-call': 'On-call claims' };
   const YEARS = { intern: 'Intern', hmo2: 'HMO Year 2', hmo3: 'HMO Year 3', reg1: 'Registrar Year 1', reg2: 'Registrar Year 2',
     reg3: 'Registrar Year 3', reg4: 'Registrar Year 4', reg5: 'Registrar Year 5', reg6: 'Registrar Year 6+' };
   const get = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -44,20 +45,24 @@
     if (!fresh.length) return false;
     fresh.forEach((x) => { x.counted = true; });
     add(...split('claim-' + kind, settings()));
-    firstClaim();
+    firstClaim(kind);
     return true;
   }
-  // Someone who has made at least one claim: once per phone.
-  function firstClaim() {
-    if (get(CLAIMED)) return;
-    try { localStorage.setItem(CLAIMED, '1'); } catch { return; }
-    add(...split('first-claim', settings()));
+  // Someone who has made at least one claim, and at least one of that kind: once each per phone.
+  function firstClaim(kind) {
+    [[CLAIMED, 'first-claim'], [`${CLAIMED}-${kind}`, `first-claim-${kind}`]].forEach(([k, path]) => {
+      if (get(k)) return;
+      try { localStorage.setItem(k, '1'); } catch { return; }
+      add(...split(path, settings()));
+    });
   }
   // People who claimed before this was counted are added when they next open the app.
   function claimedBefore() {
-    try {
-      return Object.keys(localStorage).some((k) => /^(overtime-log-v1|oncall-log-v1|ot-hospital-.*)$/.test(k) && /"counted":true|"sentAt":"/.test(localStorage.getItem(k)));
-    } catch { return false; }
+    const made = (list) => (list || []).some((x) => x.counted || x.sentAt);
+    let logs = [{ overtime: get('overtime-log-v1'), oncall: get('oncall-log-v1') }];
+    try { logs = logs.concat(Object.keys(localStorage).filter((k) => k.startsWith('ot-hospital-')).map(get)); } catch {}
+    if (logs.some((l) => l && l.overtime && made(l.overtime.entries))) firstClaim('overtime');
+    if (logs.some((l) => l && l.oncall && made(l.oncall.shifts))) firstClaim('on-call');
   }
   // Finished setting up: once per phone, plus once for each further hospital they set up.
   function registered() {
@@ -79,7 +84,7 @@
     if (!localStorage.getItem(key)) { localStorage.setItem(key, '1'); add(standalone ? 'added-to-home-screen' : 'opened-link'); }
   } catch {}
   registered();
-  if (settings().onboarded && claimedBefore()) firstClaim();
+  if (settings().onboarded) claimedBefore();
   let tries = 0;
   const t = setInterval(() => { if ((window.goatcounter && window.goatcounter.count) || ++tries > 60) { clearInterval(t); flush(); } }, 500);
   window.addEventListener('online', flush);
