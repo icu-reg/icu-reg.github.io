@@ -44,3 +44,7 @@ Live at **https://icu-reg.github.io/overtime/**. For logging unrostered overtime
 ## Stats page
 
 `stats/` shows the anonymous GoatCounter totals, and is locked with a passcode. `stats/locked.js` is the scrambled page; `tools/lock-stats.mjs` makes it, or gets the original back. To leave a phone out of the counts, tap the title at the top of Vic Claims seven times. Never commit the passcode, a GoatCounter key or the unscrambled files.
+
+## Vic Payslip (`payslip/`)
+
+A separate Home Screen app: https://icu-reg.github.io/payslip/. Doctors enter a fortnight's hours and see an example payslip (gross pay only). `pay.js` does all the sums, with the agreement's clause numbers in the comments; `app.js` is the screens. Everything stays on the phone. When releasing, raise the number in `payslip/sw.js`. Public holidays are listed in `pay.js` as well as `overtime/hospital.js`: update both.

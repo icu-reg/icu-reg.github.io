@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vic Payslip</title>
+<meta name="description" content="Enter the hours you worked and see what your payslip should look like.">
+<meta property="og:title" content="Vic Payslip">
+<meta property="og:description" content="For Victorian doctors in training: enter the hours you worked and see what your payslip should look like.">
+<meta property="og:image" content="https://icu-reg.github.io/payslip/icons/payslip-512.png">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f2f5f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1716" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Vic Payslip">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/payslip-180.png">
+<link rel="icon" type="image/png" href="icons/payslip-192.png">
+<link rel="stylesheet" href="payslip.css">
+</head>
+<body>
+<main id="view"></main>
+<nav id="tabs" aria-label="Sections" hidden>
+  <button data-tab="hours">Hours</button><button data-tab="slip">Payslip</button><button data-tab="settings">Settings</button>
+</nav>
+<dialog id="sheet"></dialog>
+<script src="pay.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
