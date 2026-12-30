@@ -1,5 +1,5 @@
 // Offline support for the Overtime app: network first (so updates arrive), cached copy when offline.
-const CACHE = 'overtime-v89';
+const CACHE = 'overtime-v90';
 const SHELL = [
   './', 'index.html', 'app.js', 'hospital.js', 'usage.js', 'contact.js', 'screen.js', 'grampians.js', 'rmh.js', 'austin.js', 'overtime.css', 'manifest.webmanifest',
   'form/unrostered-overtime-claim.pdf', 'form/grampians-claim.pdf', 'form/rmh-claim.pdf', 'form/austin-overtime.pdf', 'form/austin-oncall.pdf',
@@ -9,7 +9,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -24,7 +24,8 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(req)
+    // GitHub lets phones reuse files for 10 minutes: always ask whether there's a newer one.
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
         return res;

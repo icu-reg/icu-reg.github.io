@@ -2133,7 +2133,19 @@
   // ---------- boot ----------
   borrowOnCallDetails();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    const sw = navigator.serviceWorker, updating = !!sw.controller;
+    let newer = false;
+    // A new version has arrived: reload to show it, but never in the middle of something.
+    const refresh = () => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+      if (newer && state.settings.onboarded && !$('#sheet').open && !typing && !(wiz && wiz.step > 0) && !state.settings.addHospital) { newer = false; location.reload(); }
+    };
+    sw.addEventListener('controllerchange', () => { if (updating) { newer = true; refresh(); } });
+    sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); reg.update().catch(() => {}); } });
+    }).catch(() => {});
+  }
   if (!state.settings.onboarded && state.entries.length) { state.settings.onboarded = true; save(); }
   // A hospital request left unfinished for over an hour shouldn't get in the way of logging.
   if (state.settings.onboarded && state.settings.addHospital && Date.now() - (state.settings.addHospital.at || 0) > 36e5) { delete state.settings.addHospital; save(); }
