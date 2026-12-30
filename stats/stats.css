@@ -50,4 +50,19 @@ input { width:100%; font-size:17px; padding:13px 14px; border:1px solid var(--li
 label span { display:block; font-size:15px; color:var(--muted); margin-bottom:6px; }
 form { display:grid; gap:14px; }
 .big { width:100%; min-height:54px; border:0; border-radius:14px; background:var(--accent); color:var(--on-accent); font-weight:600; }
+.picks { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:12px 0; }
+.picks label { min-width:0; }
+select { width:100%; min-height:46px; font:inherit; font-size:16px; color:inherit; padding:0 8px; border:1px solid var(--line); border-radius:12px; background:var(--bg); text-overflow:ellipsis; }
+select:disabled { opacity:.5; }
+.seg.small button { font-size:14px; padding:0 4px; }
+.seg.small { margin-bottom:12px; }
+p.read { margin:4px 0; }
+.multi { margin-top:14px; }
+.mhead { display:flex; justify-content:space-between; gap:12px; font-size:16px; margin-bottom:6px; }
+.multi .bars, .multi .ylab { height:56px; }
+.ylab { min-width:1.4em; }
+.wide { overflow-x:auto; }
+.wide td, .wide th { padding-right:14px; white-space:nowrap; }
+.wide td, .wide th + th { text-align:right; }
+.card > .note { margin-top:12px; }
 :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }

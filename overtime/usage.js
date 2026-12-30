@@ -1,9 +1,9 @@
 /* Anonymous totals for the person who runs the app: links opened, phones it's been added to, people registered,
-   and claims made. Hospital and year level are counted separately, never together, and nothing else is sent:
-   never names, patients, dates, times or pay. The counter is GoatCounter, which also counts app opens. */
+   and claims made. Registrations and claims are counted by hospital, by year level, and by the two together.
+   Nothing else is sent: never names, patients, dates, times or pay. The counter is GoatCounter, which also counts app opens. */
 (() => {
   'use strict';
-  const QUEUE = 'ot-usage-queue', PHONE = 'ot-usage-phone', LINK = 'ot-usage-link', REGISTERED = 'ot-usage-registered';
+  const QUEUE = 'ot-usage-queue', PHONE = 'ot-usage-phone', LINK = 'ot-usage-link', REGISTERED = 'ot-usage-registered', TOGETHER = 'ot-usage-together';
   const TITLES = { 'opened-link': 'Opened the link (once per browser)', 'added-to-home-screen': 'Added to Home Screen (once per phone)',
     registered: 'Registered', 'claim-overtime': 'Overtime claims', 'claim-on-call': 'On-call claims' };
   const YEARS = { intern: 'Intern', hmo2: 'HMO Year 2', hmo3: 'HMO Year 3', reg1: 'Registrar Year 1', reg2: 'Registrar Year 2',
@@ -13,7 +13,10 @@
   const write = (q) => { try { if (q.length) localStorage.setItem(QUEUE, JSON.stringify(q)); else localStorage.removeItem(QUEUE); } catch {} };
   const hospitalName = (id) => (window.Hospitals ? window.Hospitals.short(id) : id);
   // registered-at-alfred -> "Registered: Alfred"; claim-overtime-year-reg3 -> "Overtime claims: Registrar Year 3"
+  // registered-for-alfred-intern -> "Registered: Alfred, Intern"
   function titleOf(path) {
+    const both = path.match(/^(.+)-for-([a-z0-9]+)-([a-z0-9]+)$/);
+    if (both) return `${TITLES[both[1]]}: ${hospitalName(both[2])}, ${YEARS[both[3]] || both[3]}`;
     const m = path.match(/^(.+)-(at|year)-([a-z0-9]+)$/);
     return m ? `${TITLES[m[1]]}: ${m[2] === 'at' ? hospitalName(m[3]) : YEARS[m[3]] || m[3]}` : TITLES[path] || path;
   }
@@ -31,7 +34,8 @@
     setTimeout(() => { sending = false; flush(); }, 400);
   }
   function add(...paths) { write([...read(), ...paths].slice(-90)); flush(); }
-  const split = (path, s) => [path, `${path}-at-${s.workplace || 'alfred'}`, ...(YEARS[s.level] ? [`${path}-year-${s.level}`] : [])];
+  const together = (path, s) => (YEARS[s.level] ? [`${path}-for-${s.workplace || 'alfred'}-${s.level}`] : []);
+  const split = (path, s) => [path, `${path}-at-${s.workplace || 'alfred'}`, ...(YEARS[s.level] ? [`${path}-year-${s.level}`] : []), ...together(path, s)];
   const settings = () => (get('overtime-log-v1') || {}).settings || {};
 
   // One count per claim: making the same form again doesn't add another. Returns true if the items changed.
@@ -45,9 +49,13 @@
   // Finished setting up: once per phone, plus once for each further hospital they set up.
   function registered() {
     const s = settings(), at = s.workplace || 'alfred', done = get(REGISTERED) || [];
-    if (!s.onboarded || done.includes(at)) return;
+    if (!s.onboarded) return;
+    // People who registered before the two were counted together are added to that count once, when they next open the app.
+    const both = get(TOGETHER) || [], owed = !both.includes(at) && YEARS[s.level];
+    if (owed) { try { localStorage.setItem(TOGETHER, JSON.stringify([...both, at])); } catch { return; } }
+    if (done.includes(at)) { if (owed) add(...together('registered', s)); return; }
     try { localStorage.setItem(REGISTERED, JSON.stringify([...done, at])); } catch { return; }
-    if (done.length) add(`registered-at-${at}`); else add(...split('registered', s));
+    if (done.length) add(`registered-at-${at}`, ...(owed ? together('registered', s) : [])); else add(...split('registered', s));
   }
   window.Usage = { claim, registered };
 
