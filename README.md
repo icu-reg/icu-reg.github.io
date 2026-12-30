@@ -40,3 +40,7 @@ Live at **https://icu-reg.github.io/overtime/**. For logging unrostered overtime
 - **Feedback:** Settings has "Report a bug" and "Request a change", which end in an email.
 - **Ready to send:** the landing page lists the days not yet sent (tap one to edit); a just-logged day can be undone, and logging a second time on the same date shows a warning.
 - **Create & send overtime claim form:** first asks which unit you were working in (free text, remembered for next time; goes in the form's Department box), all unsent days go on the real form (`overtime/form/unrostered-overtime-claim.pdf`, a blank copy), 6 rows per page. Then choose **Email direct to MWU** (1 copy the address, shown in full, 2 open email with the form attached, 3 paste the address into To, 4 send) or **Save form to send later** (Save to Files on iPhone; it then asks whether to mark those days as claimed). The email reads "Hello MWU - please see the attached overtime form, Many thanks, [name]", and the PDF is named like a subject line because Gmail uses the file name as the subject.
+
+## Stats page
+
+`stats/` is a separate Home Screen app that shows the anonymous GoatCounter totals (people registered, claims, hospitals, year levels). It needs a GoatCounter key with "Read statistics", typed in on the phone and kept only there. Never put a key in this repository.
