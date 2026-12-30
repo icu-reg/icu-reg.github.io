@@ -103,5 +103,5 @@ const runtime = () => {
 };
 const js = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
 const pages = { overtime: page('overtime/index.html', 'overtime/'), oncall: page('overtime/oncall/index.html', 'overtime/oncall/') };
-const forms = Object.fromEntries(['form/unrostered-overtime-claim.pdf', 'form/grampians-claim.pdf', 'form/rmh-claim.pdf'].map((f) => [f, rd(new URL('overtime/' + f, root)).toString('base64')]));
+const forms = Object.fromEntries(['form/unrostered-overtime-claim.pdf', 'form/grampians-claim.pdf', 'form/rmh-claim.pdf', 'form/austin-overtime.pdf', 'form/austin-oncall.pdf'].map((f) => [f, rd(new URL('overtime/' + f, root)).toString('base64')]));
 writeFileSync(process.argv[2], `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vic Claims practice</title></head><body><script>const PAGES = ${js(pages)}, FORMS = ${js(forms)};\n(${runtime})();</script></body></html>`);

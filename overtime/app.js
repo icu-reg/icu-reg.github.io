@@ -47,7 +47,10 @@
   const isGrampians = () => state.settings.workplace === 'grampians';
   // Royal Melbourne: one form too, with its own reasons (see rmh.js).
   const isRmh = () => state.settings.workplace === 'rmh';
-  const isCombined = () => isGrampians() || isRmh();
+  // Austin: one form for overtime and calls, another for the on-call periods, sent together (see austin.js).
+  const isAustin = () => state.settings.workplace === 'austin';
+  const isCombined = () => isGrampians() || isRmh() || isAustin();
+  const asksUrn = () => isRmh() || isAustin();
   const reasons = () => (isRmh() ? window.Rmh.REASONS : ALFRED_REASONS);
   const otherNo = () => (isRmh() ? '5' : '6');
 
@@ -554,12 +557,12 @@
     if (w.step === 4) {
       const picked = reasonsOf(w.reason);
       return `${head(4, teaching ? 'What were you doing clinically?' : 'Reason for overtime?')}
-        <p class="muted small" style="margin:-8px 4px 10px">Tap all that apply.${teaching && !isGrampians() ? ` The form lists teaching claims as reason ${otherNo()} (Other).` : ''}</p>
+        <p class="muted small" style="margin:-8px 4px 10px">Tap all that apply.${teaching && !isGrampians() && !isAustin() ? ` The form lists teaching claims as reason ${otherNo()} (Other).` : ''}</p>
         <div class="choices">${Object.entries(reasons()).map(([n, r]) => `<button class="choice reason-choice ${picked.includes(n) ? 'on' : ''}" data-act="wiz-reason" data-reason="${n}" aria-pressed="${picked.includes(n)}">
           <b class="num">${picked.includes(n) ? '✓' : n}</b><span><b>${esc(r.short)}</b></span></button>`).join('')}</div>
         ${picked.includes(otherNo()) ? `<input class="big-input" data-wiz="details" value="${esc(w.details)}" maxlength="60" placeholder="Please specify “Other” (goes on the form)" aria-label="Please specify">` : ''}
-        ${isRmh() && picked.length ? `<input class="big-input urn" style="margin-top:10px" data-wiz="urn" value="${esc(w.urn)}" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Patient UR (optional)" aria-label="Patient UR number">
-        <p class="muted small" style="margin:8px 4px 0">RMH asks for it with emergencies, transfers, admissions, discharges, clinics and theatre.</p>` : ''}
+        ${asksUrn() && picked.length ? `<input class="big-input urn" style="margin-top:10px" data-wiz="urn" value="${esc(w.urn)}" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Patient UR (optional)" aria-label="Patient UR number">
+        <p class="muted small" style="margin:8px 4px 0">${isRmh() ? 'RMH asks for it with emergencies, transfers, admissions, discharges, clinics and theatre.' : 'Austin asks for patient details where they apply.'}</p>` : ''}
         ${picked.length ? foot(`<button class="btn primary huge" data-act="wiz-log">${teaching ? 'Log this teaching time' : `Log this day${picked.length > 1 ? ` · reasons ${picked.join(', ')}` : ''}`}</button>`) : ''}`;
     }
     // step 5: logged (a teaching log can create an overtime claim and a held "not provided" claim)
@@ -693,7 +696,7 @@
       if (overtime) {
         const entry = { id: uid(), kind, ...base, reason: reasonsOf(wiz.reason).join(','), details: hasOther(wiz.reason) ? wiz.details.trim() : '' };
         if (teaching) entry.teaching = wiz.teaching.trim();
-        if (isRmh()) entry.urn = String(wiz.urn || '').trim().toUpperCase();
+        if (asksUrn()) entry.urn = String(wiz.urn || '').trim().toUpperCase();
         made.push(entry);
       }
       // Teaching not rescheduled: a separate claim at the ordinary rate, held for 4 weeks.
@@ -727,7 +730,7 @@
         <div class="reason-chips">${Object.entries(reasons()).map(([n, r]) => `<button type="button" class="chip ${reasonsOf(e.reason).includes(n) ? 'on' : ''}" data-act="edit-reason" data-reason="${n}">${n}. ${esc(r.short)}</button>`).join('')}</div>
         <input type="hidden" name="reason" value="${esc(reasonsOf(e.reason).join(','))}"></div>
       <input name="details" id="details-input" value="${esc(e.details)}" autocomplete="off" maxlength="60" placeholder="Please specify (for Other)" aria-label="Please specify">
-      ${isRmh() && e.kind !== 'unprovided' ? `<label class="ot-field"><span>Patient UR number (optional)</span><input name="urn" value="${esc(e.urn)}" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false"></label>` : ''}
+      ${asksUrn() && e.kind !== 'unprovided' ? `<label class="ot-field"><span>Patient UR number (optional)</span><input name="urn" value="${esc(e.urn)}" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false"></label>` : ''}
       ${e.kind === 'unprovided' ? '' : `<label class="check"><input type="checkbox" name="ph" ${isPublicHoliday(e) ? 'checked' : ''}><span>Public holiday (paid at 250%)</span></label>`}
       <label class="ot-field" ${isCombined() ? 'hidden' : ''}><span>COVID related</span>
         <select name="covid"><option ${e.covid !== 'Yes' ? 'selected' : ''}>No</option><option ${e.covid === 'Yes' ? 'selected' : ''}>Yes</option></select></label>`;
@@ -928,7 +931,7 @@
       ${window.CONTACT.feedbackCard()}
       <h2 class="section-title">Backup</h2>
       <div class="card">
-        <p class="small muted" style="margin-bottom:12px">${isRegistrar() || isRmh() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. Patient URNs and initials are cleared from this phone 4 weeks after you send the claim. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Your name, signature and claim details are stored only on this phone.</p>
+        <p class="small muted" style="margin-bottom:12px">${isRegistrar() || asksUrn() ? 'One file covers overtime and on call, including patient URNs, so keep it somewhere safe. Patient URNs and initials are cleared from this phone 4 weeks after you send the claim. ' : ''}${firstHospital() ? `It covers ${Hospitals.short(Hospitals.current())} only: change hospital to back up the other one. ` : ''}Your name, signature and claim details are stored only on this phone.</p>
         <button class="btn soft" data-act="backup">Save a backup file</button>
         <button class="btn outline" data-act="restore">Restore from a backup file</button>
         <input type="file" id="restore-file" accept="application/json,.json" hidden>
@@ -1042,7 +1045,7 @@
     if (welcomeStep === 3) {
       return `<div class="welcome">
         <h2>Your signature</h2>
-        <p class="muted">Draw your signature with your finger. This will be automatically added to your ${{ monash: 'recall', grampians: 'claim', rmh: 'claim' }[st.workplace] || 'overtime'} form.</p>
+        <p class="muted">Draw your signature with your finger. This will be automatically added to your ${{ monash: 'recall', grampians: 'claim', rmh: 'claim', austin: 'claim' }[st.workplace] || 'overtime'} form.</p>
         ${dots}
         <canvas id="sigpad" class="sigpad"></canvas>
         <button class="btn outline" data-act="clear-pad" style="margin-top:10px">Clear</button>
@@ -1273,13 +1276,14 @@
     const who = (st.name || '').trim();
     const shortDay = (d) => parseDate(d).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
     const dates = first === last ? shortDay(first) : `${shortDay(first)} to ${shortDay(last)}`;
-    const kind = !shifts.length ? 'overtime' : entries.length ? 'overtime and recall' : 'recall';
+    const parts = [entries.length ? 'overtime' : '', callsOf(shifts).length ? 'recall' : '', shifts.length ? 'on-call' : ''].filter(Boolean);
+    const kind = isAustin() ? parts.join(', ').replace(/, ([^,]*)$/, ' and $1') : !shifts.length ? 'overtime' : entries.length ? 'overtime and recall' : 'recall';
     const subject = `${isCombined() ? kind[0].toUpperCase() + kind.slice(1) : 'Unrostered overtime'} claim – ${who || 'Doctor'} – ${dates}`;
     // Gmail on iPhone joins these lines into one: "Hello MWU - please see the attached overtime form, Many thanks, Name"
     // Gmail joins the lines: "Hello MWU - please see the attached overtime form. Reason for late submission: … Many thanks, Name"
     const extra = isCombined() ? [isGrampians() ? travelText(shifts) : '', lateReason ? `Reason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.` : ''].filter(Boolean).join('\n\n') : '';
     const body = isCombined()
-      ? `Hello - please see the attached ${kind} claim form${extra ? `.\n\n${extra}\n\n` : ',\n\n'}Many thanks,\n${who}` : lateReason
+      ? `Hello - please see the attached ${kind} claim form${isAustin() && parts.length > 1 ? 's' : ''}${extra ? `.\n\n${extra}\n\n` : ',\n\n'}Many thanks,\n${who}` : lateReason
       ? `Hello MWU - please see the attached overtime form.\n\nReason for late submission: ${lateReason.replace(/[.\s]+$/, '')}.\n\nMany thanks,\n${who}`
       : `Hello MWU - please see the attached overtime form,\n\nMany thanks,\n${who}`;
     const filename = `${subject.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
@@ -1288,7 +1292,7 @@
 
   // ---------- sending ----------
   let pendingSend = null;
-  const usualTo = () => (isRmh() ? window.Rmh.PAY_TO : isGrampians() ? GRAMPIANS_TO : DEFAULT_TO);
+  const usualTo = () => (isRmh() ? window.Rmh.PAY_TO : isAustin() ? Hospitals.AUSTIN_TO : isGrampians() ? GRAMPIANS_TO : DEFAULT_TO);
   const several = () => /[,;]/.test(recipient()); // more than one address
   const recipient = () => (state.settings.emailTo || '').trim() || usualTo();
 
@@ -1299,8 +1303,10 @@
     return d.shifts.filter((s) => s.end && new Date(s.end) <= new Date() && !s.sentAt && (ticksOnCall() || d.calls.some((c) => c.shiftId === s.id)));
   };
   // RMH: on-calls that aren't in RosterOn are ticked on the form, one day for each 24 hours or part of them.
-  const ticksOnCall = () => isRmh() && state.settings.rosterOn === 'no';
+  // Austin: every on-call has its own row on the on-call form.
+  const ticksOnCall = () => isAustin() || (isRmh() && state.settings.rosterOn === 'no');
   function onCallDays(shifts) {
+    if (isAustin()) return shifts.map((s) => ({ date: isoDate(s.start), hours: (new Date(s.end) - new Date(s.start)) / 36e5 }));
     const days = new Map();
     if (ticksOnCall()) shifts.forEach((s) => {
       const end = new Date(s.end).getTime();
@@ -1358,7 +1364,33 @@
     sorted.forEach((s) => { s.comments = s.trips.length ? `Travel for hospital recall (own car): ${s.trips.join('; ')}` : ''; });
     return template().then((bytes) => window.Rmh.buildPdf(bytes, sorted, state.settings, department, submitted));
   }
+  async function buildAustinPdf(entries, shifts, unit, submitted) {
+    const sheets = new Map(), st = state.settings;
+    const sheet = (date) => {
+      const { end } = payPeriod(date);
+      if (!sheets.has(end)) sheets.set(end, { periodEnd: end, rows: [], onCall: [], trips: [] });
+      return sheets.get(end);
+    };
+    [...entries.map((e) => { const r = grampiansRow(e); return { ...r, type: 'O', urn: (e.urn || '').trim(), mins: minutesOf(e) }; }), ...callsOf(shifts).map((c) => {
+      const mins = Number(c.duration) || 0, recall = c.type === 'recall', date = isoDate(c.time);
+      const km = recall ? [Number(c.kmTo) ? `${c.kmTo} km there` : '', Number(c.kmFrom) ? `${c.kmFrom} km back` : ''].filter(Boolean).join(', ') : '';
+      return { at: date + hhmm(c.time), period: date, date, urn: (c.urn || '').trim(), what: (c.reason || '').trim() || (recall ? 'Return to hospital' : 'Phone advice'), km,
+        start: hhmm(c.time), end: mins ? hhmm(new Date(c.time).getTime() + mins * 60000) : '', mins, type: recall ? 'R' : 'T' };
+    })].sort((a, b) => a.at.localeCompare(b.at)).forEach((r) => {
+      const s = sheet(r.period);
+      s.rows.push({ ...r, date: ddmm(r.date), what: [r.what, r.urn ? `UR ${r.urn}` : ''].filter(Boolean).join(' – ') });
+      if (r.km) s.trips.push(`${ddmm(r.date)}: ${r.km}`);
+    });
+    const at = (t) => ({ date: ddmm(isoDate(t)), day: new Date(t).toLocaleDateString('en-AU', { weekday: 'long' }), time: hhmm(t) });
+    [...shifts].sort((a, b) => a.start.localeCompare(b.start)).forEach((s) => sheet(isoDate(s.start)).onCall.push({ from: at(s.start), to: at(s.end), mins: Math.round((new Date(s.end) - new Date(s.start)) / 60000) }));
+    const sorted = [...sheets.values()].sort((a, b) => a.periodEnd.localeCompare(b.periodEnd));
+    sorted.forEach((s) => { s.comments = s.trips.length ? `Travel for recall (own car): ${s.trips.join('; ')}` : ''; });
+    const forms = await Promise.all(window.Austin.FORMS.map(async (u) => { const res = await fetch(u); if (!res.ok) throw new Error('form'); return res.arrayBuffer(); }));
+    const lv = level(st.level);
+    return window.Austin.buildPdf(forms, sorted, st, { unit, costCentre: st.costCentre || '', classification: lv ? `${lv[1]} (${lv[4]})` : '' }, submitted);
+  }
   function buildCombinedPdf(entries, shifts, unit, submitted) {
+    if (isAustin()) return buildAustinPdf(entries, shifts, unit, submitted);
     if (isRmh()) return buildRmhPdf(entries, shifts, unit, submitted);
     const rows = [...entries.map(grampiansRow), ...callsOf(shifts).map((c) => {
       const mins = Number(c.duration) || 0, recall = c.type === 'recall', date = isoDate(c.time);
@@ -1380,7 +1412,10 @@
     const days = claimDays(entries, shifts), latest = days[days.length - 1];
     const late = days.filter(isLateDay);
     openSheet('Claim form', `
-      ${isRmh() ? `<label class="field"><span>Department</span>
+      ${isAustin() ? `<label class="field"><span>Unit</span>
+        <input name="unit" value="${esc(st.claimUnit)}" autocapitalize="words" autocomplete="off" placeholder="e.g. Respiratory"></label>
+      <label class="field"><span>Cost centre (optional)</span>
+        <input name="costCentre" value="${esc(st.costCentre)}" autocomplete="off"></label>` : isRmh() ? `<label class="field"><span>Department</span>
         <input name="unit" value="${esc(st.claimUnit)}" autocapitalize="words" autocomplete="off" placeholder="e.g. Respiratory"></label>` : `<label class="field"><span>Unit (optional)</span>
         <select name="unit"><option value="">Leave blank</option>${window.Grampians.units(st.level).map((u) => `<option value="${esc(u.name)}" ${st.claimUnit === u.name ? 'selected' : ''}>${esc(u.name)} (${u.code})</option>`).join('')}</select></label>`}
       <label class="field"><span>Pay period ending</span>
@@ -1390,7 +1425,7 @@
         <label class="field"><span>Reason for late submission</span>
           <textarea name="lateReason" rows="2" placeholder="e.g. On leave"></textarea></label>`}` : ''}
       <button type="submit" class="btn primary huge" style="margin-top:14px">Continue</button>`, (d) => {
-      st.claimUnit = String(d.unit || '').trim(); if (d.periodEnd && d.periodEnd !== payPeriod(latest).end) st.periodEnd = d.periodEnd; save();
+      st.claimUnit = String(d.unit || '').trim(); if ('costCentre' in d) st.costCentre = d.costCentre.trim(); if (d.periodEnd && d.periodEnd !== payPeriod(latest).end) st.periodEnd = d.periodEnd; save();
       // Checked again, as changing the pay period moves the deadline.
       const lateNow = !isRmh() && days.some(isLateDay), lateReason = lateNow ? String(d.lateReason || '').trim() : '';
       if (lateNow && !lateReason) {
@@ -1407,7 +1442,7 @@
     const n = (k, word) => (k ? `${k} ${word}${k === 1 ? '' : 's'}` : '');
     const ticks = onCallDays(p.shifts).length;
     const ends = [...new Set(claimDays(p.entries, p.shifts).map((d) => payPeriod(d).end))].sort();
-    return `<p><b>${[n(p.entries.length, 'overtime day'), n(phones, 'phone call'), n(recalls, 'recall'), n(ticks, 'on-call day')].filter(Boolean).join(' · ')}</b></p>
+    return `<p><b>${[n(p.entries.length, 'overtime day'), n(phones, 'phone call'), n(recalls, 'recall'), n(ticks, isAustin() ? 'on-call' : 'on-call day')].filter(Boolean).join(' · ')}</b></p>
       <p class="muted small" style="margin-top:2px">Pay period ending ${ends.map((d) => esc(shortDate(d))).join(' and ')}${ends.length > 1 ? ' (a sheet for each)' : ''}</p>`;
   }
   // Opened from the on-call section: '?claim=all' or the on-calls picked there. Closing goes back.

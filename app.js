@@ -50,7 +50,10 @@
   // Grampians Health and Royal Melbourne have one form for overtime and on call, made in the Overtime app.
   const isGrampians = () => EMBED && otSettings().workplace === 'grampians';
   const isRmh = () => EMBED && otSettings().workplace === 'rmh';
-  const isCombined = () => isGrampians() || isRmh();
+  const isAustin = () => EMBED && otSettings().workplace === 'austin';
+  const isCombined = () => isGrampians() || isRmh() || isAustin();
+  // Their forms describe each call in words.
+  const describesCalls = () => isGrampians() || isAustin();
   function otSettings() { try { return (JSON.parse(localStorage.getItem('overtime-log-v1')) || {}).settings || {}; } catch { return {}; } }
   function pushDetailsToOvertime() {
     const all = JSON.parse(localStorage.getItem('overtime-log-v1')) || {};
@@ -849,8 +852,8 @@
         <textarea class="notes" name="notes" rows="7" autocapitalize="sentences" placeholder="e.g. what the call was about, your advice, the plan">${esc(c.notes)}</textarea></label>
       <details class="more" ${c.reason ? 'open' : ''}>
         <summary>${isNew ? 'Reason' : 'Reason &amp; delete'}</summary>
-        <label class="cf-field"><span>${isRmh() ? 'Comment on the form (hospital, if not an RMH patient)' : isGrampians() ? 'Description on the form (optional)' : 'Reason (added under the URN on the form)'}</span>
-          <input name="reason" value="${esc(c.reason)}" autocomplete="off" placeholder="${isGrampians() ? (c.type === 'recall' ? 'Return to hospital' : 'Phone advice') : 'e.g. which external hospital'}"></label>
+        <label class="cf-field"><span>${isRmh() ? 'Comment on the form (hospital, if not an RMH patient)' : describesCalls() ? 'Description on the form (optional)' : 'Reason (added under the URN on the form)'}</span>
+          <input name="reason" value="${esc(c.reason)}" autocomplete="off" placeholder="${describesCalls() ? (c.type === 'recall' ? 'Return to hospital' : 'Phone advice') : 'e.g. which external hospital'}"></label>
         ${isRmh() ? `<label class="cf-field"><span>Reason code on the form</span>
           <select name="code"><option value="">Usual for this type of call</option>${Object.entries(window.Rmh.RECALL).map(([n, t]) => `<option value="${n}" ${String(c.code || '') === n ? 'selected' : ''}>${n}. ${t}</option>`).join('')}</select></label>` : ''}
         ${isNew ? '' : `<button type="button" class="btn danger" data-act="delete-call" data-id="${esc(c.id)}">Delete this call</button>`}
@@ -1019,7 +1022,7 @@
           <label class="field"><span>Km back home</span><input class="big-input" data-cw="kmFrom" value="${esc(cw.kmFrom)}" inputmode="decimal" placeholder="km"></label>
         </div>
         <p class="center muted small" id="cw-km-note">${km ? `${km} km × ${money(rate)} = ${money(km * rate)} car allowance` : 'Used for the car allowance.'}</p>
-        ${isCombined() ? `<p class="center muted small" style="margin-top:6px">${isRmh() ? 'This goes in the form’s Comments box.' : 'The form has no box for travel, so this goes in your email.'}</p>` : ''}
+        ${isCombined() ? `<p class="center muted small" style="margin-top:6px">${isRmh() || isAustin() ? 'This goes in the form’s Comments box.' : 'The form has no box for travel, so this goes in your email.'}</p>` : ''}
         ${next('cw-km-next')}`;
     }
     if (cw.step === 'why') {
@@ -1149,7 +1152,7 @@
     'cw-why-typed'() { if (!cw.why.trim()) { toast('Enter why you went in'); return; } cw.code = '4'; cwGo('from'); },
     'cw-from'(el) {
       cw.from = el.dataset.from; cw.otherFrom = false;
-      if (cw.from === 'External hospital' && !isGrampians()) { cwGo('hospital'); return; }
+      if (cw.from === 'External hospital' && !describesCalls()) { cwGo('hospital'); return; }
       cw.reason = ''; cwGo('urn');
     },
     'cw-other-from'() { cw.otherFrom = true; if (CW_FROM.includes(cw.from)) cw.from = ''; render(); setTimeout(() => $('[data-cw=from]')?.focus(), 50); },
@@ -1479,7 +1482,8 @@
   const dueText = (d) => `${d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })}, 9am`;
   // Finished on-call periods with calls on them that haven't been sent yet.
   // RMH on-calls that aren't in RosterOn are ticked on the form, so they count even without a call.
-  const ticksOnCall = () => isRmh() && otSettings().rosterOn === 'no';
+  // Austin has a form for the on-calls themselves, so there they always count.
+  const ticksOnCall = () => isAustin() || (isRmh() && otSettings().rosterOn === 'no');
   const unsentShifts = () => state.shifts.filter((s) => isOver(s) && !s.sentAt && (ticksOnCall() || shiftCalls(s.id).length))
     .sort((a, b) => a.start.localeCompare(b.start));
   let pendingSend = null;

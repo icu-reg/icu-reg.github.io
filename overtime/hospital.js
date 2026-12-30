@@ -29,9 +29,12 @@
   const GRAMPIANS_PERIOD_END = '2025-08-17';
   // Royal Melbourne Hospital: pay fortnights are the same as the Alfred's (paid 16 December 2026 for 30 November-13 December).
   const RMH_PERIOD_END = '2026-12-13';
-  // These have one form for overtime and on call, and their own pay fortnights.
-  const PERIOD_END = { grampians: GRAMPIANS_PERIOD_END, rmh: RMH_PERIOD_END };
-  const SHORT = { alfred: 'Alfred', monash: 'Monash Health', grampians: 'Grampians Health', rmh: 'Royal Melbourne' };
+  // Austin Health: the last day of any pay fortnight, and where claims go. Not offered until both are filled in.
+  const AUSTIN_PERIOD_END = '', AUSTIN_TO = '';
+  if (AUSTIN_PERIOD_END && AUSTIN_TO) { LIST.push(['austin', 'Austin Health']); PENDING.splice(PENDING.indexOf('Austin Health'), 1); }
+  // These have one claim for overtime and on call, and their own pay fortnights.
+  const PERIOD_END = { grampians: GRAMPIANS_PERIOD_END, rmh: RMH_PERIOD_END, austin: AUSTIN_PERIOD_END };
+  const SHORT = { alfred: 'Alfred', monash: 'Monash Health', grampians: 'Grampians Health', rmh: 'Royal Melbourne', austin: 'Austin Health' };
   const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const settings = () => (read(OT) || {}).settings || {};
   // People who set up before the app asked where they work are all at the Alfred.
@@ -134,7 +137,7 @@
     calls.forEach((c) => { c.urn = ''; c.patient = ''; c.cleared = true; });
     return calls.length > 0;
   }
-  // RMH overtime can have a URN too.
+  // RMH and Austin overtime can have a URN too.
   function clearOldOvertime(ot) {
     const list = ((ot && ot.entries) || []).filter((e) => e.urn && e.sentAt && Date.now() - new Date(e.sentAt) > 28 * 864e5);
     list.forEach((e) => { e.urn = ''; });
@@ -148,5 +151,5 @@
     LIST.forEach(([id]) => { const kept = read(SAVED + id); if (kept && [clearOldPatients(kept.oncall), clearOldOvertime(kept.overtime)].some(Boolean)) localStorage.setItem(SAVED + id, JSON.stringify(kept)); });
   } catch {}
 
-  window.Hospitals = { DISCLAIMER, PERIOD_END, PUBLIC_HOLIDAYS, LIST, PENDING, paidInfo, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved, eraseEverything, newRequest };
+  window.Hospitals = { DISCLAIMER, PERIOD_END, AUSTIN_TO, PUBLIC_HOLIDAYS, LIST, PENDING, paidInfo, current, saved, others, short, switchTo, card, tag, sheet, eraseSaved, eraseEverything, newRequest };
 })();
