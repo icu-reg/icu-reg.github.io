@@ -564,10 +564,16 @@
 
   // ---------- call summary, for handover ----------
   const summaryButton = (id) => (shiftCalls(id).length ? `<button class="btn soft" data-act="call-summary" data-id="${esc(id)}" style="margin-bottom:12px">Call summary for handover</button>` : '');
-  // "Sat, 19 Dec, 02:00 · URN 1234567 · AB · ED", then the clinical info underneath.
-  const summaryHead = (c) => [fmtDateTime(c.time), c.urn ? `URN ${c.urn}` : '', c.patient,
+  // Copied for handover: the day of the on-call once at the top, then "URN 1234567 · AB · ED" and the clinical info
+  // for each patient, with no dates or times.
+  const summaryHead = (c) => [c.urn ? `URN ${c.urn}` : '', c.patient,
     [c.from, c.from === 'External hospital' && c.reason ? `(${c.reason})` : ''].filter(Boolean).join(' '), c.type === 'recall' ? 'Went in' : ''].filter(Boolean).join(' · ');
-  const summaryText = (c) => [summaryHead(c), (c.notes || '').trim()].filter(Boolean).join('\n');
+  const summaryText = (c) => [summaryHead(c), (c.notes || '').trim()].filter(Boolean).join('\n') || 'No patient details';
+  function summaryDay(id) {
+    const s = state.shifts.find((x) => x.id === id), calls = shiftCalls(id); if (!s) return '';
+    const a = fmtDate(s.start), b = calls.length ? fmtDate(calls[calls.length - 1].time) : a;
+    return a === b ? a : `${a} to ${b}`;
+  }
   function summaryView(id) {
     const s = state.shifts.find((x) => x.id === id), calls = s ? shiftCalls(id) : [];
     if (!calls.length) return '<div class="list"><div class="empty">No calls logged for this period.</div></div>';
@@ -1672,9 +1678,9 @@
         <button type="button" class="btn outline" data-act="sheet-cancel">Not yet</button>`, null);
     $('#sheet-save').style.visibility = 'hidden';
   }
-  const copyCalls = (calls, done) => {
+  const copyCalls = (calls, done, day = '') => {
     const fail = () => toast('Could not copy. Press and hold the text instead');
-    try { navigator.clipboard.writeText(calls.map(summaryText).join('\n\n')).then(() => toast(done), fail); } catch { fail(); }
+    try { navigator.clipboard.writeText([day, ...calls.map(summaryText)].filter(Boolean).join('\n\n')).then(() => toast(done), fail); } catch { fail(); }
   };
   const copyText = (t) => { try { navigator.clipboard.writeText(t).catch(() => {}); return true; } catch { return false; } };
   function downloadFile(blob, name) {
@@ -1874,7 +1880,7 @@
     },
     'call-summary'(el) { route = { tab: 'summary', shiftId: el.dataset.id, prev: route }; render(); window.scrollTo(0, 0); $('#view').scrollTop = 0; },
     'copy-call'(el) { const c = state.calls.find((x) => x.id === el.dataset.id); if (c) copyCalls([c], 'Call copied'); },
-    'copy-summary'(el) { copyCalls(shiftCalls(el.dataset.id), 'All calls copied'); },
+    'copy-summary'(el) { copyCalls(shiftCalls(el.dataset.id), 'All calls copied', summaryDay(el.dataset.id)); },
     'open-shift'(el) { route = { tab: 'history', shiftId: el.dataset.id, from: route.from }; render(); window.scrollTo(0, 0); },
     'edit-shift'(el) { const s = state.shifts.find((x) => x.id === el.dataset.id); if (s) shiftForm(s); },
     'delete-shift'(el) {
