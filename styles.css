@@ -151,6 +151,7 @@ main {
   vertical-align: 1px; margin-left: 6px;
 }
 .badge.none { background: var(--line); color: var(--muted); }
+.badge.unpaid { background: color-mix(in srgb, var(--danger) 14%, var(--card)); color: var(--danger); }
 .badge.recall { background: var(--warn-soft); color: var(--warn-text); }
 .empty { padding: 28px 16px; text-align: center; color: var(--muted); }
 
@@ -344,37 +345,40 @@ dialog#sheet, #sheet-form { max-height: calc(100dvh - env(safe-area-inset-top) -
 .seg input:disabled + span { opacity: .4; }
 
 /* ---------- on-call timeline ---------- */
-.tl-next { background: var(--warn-soft); color: var(--warn-text); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; }
-.tl-next.ok { background: var(--accent-soft); color: var(--accent); }
-.tl-next b { display: block; font-size: 19px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.tl { --paid: #1b7a3e; --paid-soft: #c4e8d0; --unpaid: #b3261e; --went: #3a4fb3; }
+@media (prefers-color-scheme: dark) { .tl { --paid: #5fd08a; --paid-soft: #1d4a30; --unpaid: #ff8a80; --went: #9aa8ff; } }
+.tl-next { background: var(--warn-soft); color: var(--warn-text); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; }
+.tl-next.ok { background: var(--paid-soft); color: var(--text); }
+.tl-next b { display: block; font-size: 20px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .tl-next small { display: block; font-size: 14px; margin-top: 2px; color: var(--text); }
-.tl-row { font-variant-numeric: tabular-nums; }
-.tl-row + .tl-row { margin-top: 4px; }
-.tl-top, .tl-axis { position: relative; height: 18px; font-size: 12px; line-height: 18px; color: var(--muted); }
+.tl-count { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 8px; font-size: 16px; font-weight: 600; }
+.tl-count b { font-size: 22px; }
+.tl-count .paid { color: var(--paid); } .tl-count .unpaid { color: var(--unpaid); } .tl-count .went { color: var(--went); }
+.tl-row { font-variant-numeric: tabular-nums; margin-top: 10px; }
+.tl-top, .tl-axis { position: relative; height: 20px; font-size: 13px; line-height: 20px; color: var(--muted); }
 .tl-top span, .tl-axis span { position: absolute; white-space: nowrap; }
 .tl-top .left { transform: translateX(-100%); }
 .tl-top span { font-weight: 700; color: var(--text); }
 .tl-top .next { color: var(--warn-text); }
-.tl-axis span { padding-left: 3px; border-left: 1px solid var(--line); }
-.tl-track { position: relative; height: 44px; border-radius: 6px; background: var(--bg); overflow: hidden; cursor: pointer; }
-.tl-track.two { height: 60px; }
-.tl-track i { position: absolute; top: 0; bottom: 0; }
-.tl-track .oncall, .tl-key .oncall { background: var(--line); }
-.tl-track .hour, .tl-key .hour { background: color-mix(in srgb, var(--accent) 38%, var(--card)); }
-.tl-track .hour { box-shadow: inset -2px 0 0 var(--card); }
-.tl-track .call { top: 9px; bottom: auto; height: 26px; min-width: 4px; border-radius: 2px; }
-.tl-track .went { top: 43px; height: 11px; }
-.tl .paid { background: var(--accent); }
-.tl .unpaid { background: var(--card); border: 1.5px solid var(--text); }
-.tl-track .unpaid { min-width: 6px; }
-.tl .went { background: var(--warn-text); }
+.tl-axis span { padding-left: 4px; border-left: 1px solid var(--muted); }
+.tl-track { position: relative; border-radius: 8px; background: var(--bg); overflow: hidden; cursor: pointer; }
+.tl-track i { position: absolute; }
+.tl-track .oncall { top: 0; bottom: 0; background: var(--line); }
+.tl-line { position: relative; height: 40px; }
+.tl-line.main { height: 62px; }
+.tl-line em { font-style: normal; }
+.tl-line .call { top: 4px; height: 13px; min-width: 6px; border-radius: 3px; }
+.tl-line.main .call { top: 44px; }
+.tl-paid { position: absolute; top: 4px; bottom: 0; background: var(--paid-soft); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--card); padding: 3px 0 0 4px; white-space: nowrap; line-height: 17px; font-size: 13px; }
+.tl-paid.slim { padding-left: 2px; }
+.tl-paid b, .tl-paid em { display: block; width: fit-content; position: relative; z-index: 2; background: var(--paid-soft); }
+.tl-paid b { color: var(--paid); font-size: 14px; }
+.tl-paid.slim b { font-size: 11px; }
+.tl .call.paid { background: var(--paid); } .tl .call.unpaid { background: var(--unpaid); } .tl .call.went { background: var(--went); }
+.tl-line > em { position: absolute; top: 19px; font-size: 13px; line-height: 18px; font-weight: 700; white-space: nowrap; z-index: 2; background: var(--line); border-radius: 4px; padding: 0 3px; }
+.tl-line.unpaid > em { color: var(--unpaid); } .tl-line.went > em { color: var(--went); }
 .tl-track .on { outline: 2px solid var(--text); outline-offset: 1px; }
-.tl-track .now { width: 2px; margin-left: -1px; background: var(--text); }
-.tl-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: 14px; color: var(--muted); }
-.tl-key span { display: inline-flex; align-items: center; gap: 6px; }
-.tl-key i { width: 14px; height: 14px; border-radius: 3px; }
-.tl-key .call { width: 7px; }
-.tl-key .now { width: 2px; border-radius: 0; background: var(--text); }
-.tl-key .went { width: 14px; height: 9px; }
-.tl-about { margin-top: 8px; min-height: 2.8em; }
-@media (max-width: 350px) { .tl-axis { font-size: 11px; } .tl-axis span { padding-left: 2px; } }
+.tl-track .now { top: 0; bottom: 0; width: 3px; margin-left: -1px; z-index: 1; background: var(--text); }
+.tl-gap { color: var(--muted); font-size: 14px; margin: 10px 0; padding: 6px 10px; border-left: 3px solid var(--line); }
+.tl-about { margin-top: 10px; min-height: 2.8em; }
+@media (max-width: 350px) { .tl-paid { padding-left: 2px; } }

@@ -242,7 +242,7 @@
       <span class="time">${fmtTime(c.time)}</span>
       <span class="body">
         <span class="line1">${esc([c.urn ? 'URN ' + c.urn : '', c.patient].filter(Boolean).join(' · ') || (c.cleared ? 'Patient details cleared' : 'No patient details'))}${
-          c.type === 'recall' ? '<span class="badge recall">Went in</span>' : (paidCache.has(c.id) ? '<span class="badge">Paid</span>' : '<span class="badge none">No pay</span>')}</span>
+          c.type === 'recall' ? '<span class="badge recall">Went in</span>' : (paidCache.has(c.id) ? '<span class="badge">Paid</span>' : '<span class="badge unpaid">Unpaid</span>')}</span>
         <span class="line2">${esc(meta)}${dur}</span>
       </span>
       <span class="chev" aria-hidden="true">›</span>
@@ -413,9 +413,10 @@
   }
 
   // ---------- timeline ----------
-  // Every call drawn against the clock: 12 hours to a row, with the hour each paid call covers behind it.
+  // Every call drawn against the clock: 6 hours to a row. Paid calls are on top, inside the time they're paid for; unpaid calls
+  // and times you went in have their own lines underneath. Stretches with no calls are folded into one line.
   // Uses paidInfo, so it always agrees with the pay sums and the claim form.
-  const ROW_HOURS = 12;
+  const ROW_HOURS = 6;
   let tlPick = null, tlAll = false;
   const paidUntil = () => Math.max(-Infinity, ...[...paidInfo().values()].map((v) => v.until ?? -Infinity));
   function timeline(s, live) {
@@ -429,36 +430,59 @@
     const last = Math.max(end, now < end || live ? now : 0, waiting ? until : 0, ...spans.map((x) => Math.max(x.b, x.v.paid && !x.went ? x.v.until : 0)));
     const base = first.getTime(), size = ROW_HOURS * HOUR, count = Math.max(1, Math.ceil((last - base) / size));
     const nowRow = Math.floor((now - base) / size);
-    // A long on-call: the main screen shows the row for now and the one before, until asked for the rest.
-    const rows = Array.from({ length: count }, (_, i) => i).filter((i) => !live || tlAll || count <= 2 || i >= nowRow - 1 && i <= Math.max(nowRow, waiting ? Math.floor((until - base) / size) : 0));
-    const anyWent = spans.some((x) => x.went);
+    const at = (i) => base + i * size, inRow = (x, i) => x.a < at(i + 1) && Math.max(x.b, x.a + 1, x.v.paid && !x.went ? x.v.until : 0) > at(i);
+    const busy = (i) => (live && (i === nowRow || waiting && until >= at(i) && until < at(i + 1))) || spans.some((x) => inRow(x, i));
+    // A long, busy on-call: the main screen shows the latest rows until asked for the rest.
+    const all = Array.from({ length: count }, (_, i) => i), used = all.filter(busy), short = live && !tlAll && used.length > 4;
+    const from0 = short ? used[used.length - 3] : 0;
+    const wide = Math.max(240, Math.min(innerWidth, 640) - 66), pct = (px) => px / wide * 100; // the drawing's width, to keep labels apart
     const row = (i) => {
-      const from = base + i * size, to = from + size, pc = (t) => (t - from) / size * 100;
-      const bar = (cls, a, b, extra = '') => {
-        if (a >= to || b < from || (b === from && a < from)) return '';
-        const l = Math.max(0, pc(a)), w = Math.min(100, pc(b)) - l;
-        return `<i class="${cls}" style="left:${l.toFixed(3)}%;width:${w.toFixed(3)}%"${extra}></i>`;
-      };
+      const from = at(i), to = from + size, pc = (t) => (t - from) / size * 100;
+      const box = (a, b) => { const l = Math.max(0, pc(a)); return [l, Math.max(0, Math.min(100, pc(b)) - l)]; };
+      const style = ([l, w]) => `style="left:${l.toFixed(3)}%;width:${w.toFixed(3)}%"`;
+      const on = (x) => (tlPick === x.c.id ? ' on' : ''), here = spans.filter((x) => inRow(x, i)), touches = (x) => x.a < to && Math.max(x.b, x.a + 1) > from;
       const mark = (t) => t >= from && t < to;
       const nowHere = live && mark(now), untilHere = waiting && mark(until), nowAt = pc(now), untilAt = pc(until), edge = untilHere && untilAt > 84;
-      return `<div class="tl-row"><div class="tl-top">${nowHere && !(edge && nowAt > 60) && !(untilHere && nowAt < 12) ? `<span class="${nowAt < 12 ? '' : 'left'}" style="left:${nowAt.toFixed(3)}%">Now</span>` : ''}${
-        untilHere ? `<span class="next${edge ? ' left' : ''}" style="left:${edge ? 100 : untilAt.toFixed(3)}%">${fmtTime(until)}</span>` : ''}</div>
-        <div class="tl-track${anyWent ? ' two' : ''}" data-from="${from}">${bar('oncall', start, end)}${
-          spans.filter((x) => x.v.paid && !x.went).map((x) => bar('hour', x.v.from, x.v.until)).join('')}${
-          spans.map((x) => bar(`call ${x.kind}${tlPick === x.c.id ? ' on' : ''}`, x.a, x.b)).join('')}${
-          nowHere ? `<i class="now" style="left:${nowAt.toFixed(3)}%"></i>` : ''}</div>
-        <div class="tl-axis">${[0, 3, 6, 9].map((h) => { const t = new Date(from + h * HOUR); return `<span style="left:${h / ROW_HOURS * 100}%">${h ? '' : `${t.toLocaleDateString('en-AU', { weekday: 'short' })} `}${fmtTime(t)}</span>`; }).join('')}</div></div>`;
+      const top = nowHere || untilHere ? `<div class="tl-top">${nowHere && !(edge && nowAt > 60) && !(untilHere && nowAt < 12) ? `<span class="${nowAt < 12 ? '' : 'left'}" style="left:${nowAt.toFixed(3)}%">Now</span>` : ''}${
+        untilHere ? `<span class="next${edge ? ' left' : ''}" style="left:${edge ? 100 : untilAt.toFixed(3)}%">${fmtTime(until)}</span>` : ''}</div>` : '';
+      const paid = here.filter((x) => x.kind === 'paid').map((x) => {
+        // Time paid for that crosses into the next row is named once, on its longer side.
+        const share = Math.min(to, x.v.until) - Math.max(from, x.v.from), named = share > 0 && share * 2 >= x.v.until - x.v.from;
+        const slim = share < HOUR * .8;
+        return `${share > 0 ? `<span class="tl-paid${slim ? ' slim' : ''}" ${style(box(x.v.from, x.v.until))}>${named ? `<b>Paid</b>${slim ? '' : `<em>${fmtTime(x.a)}</em>`}` : ''}</span>` : ''}${
+          touches(x) ? `<i class="call paid${on(x)}" ${style(box(x.a, x.b))}></i>` : ''}`;
+      }).join('');
+      // Unpaid calls close together share a label, so the words never sit on top of each other.
+      const line = (kind, word, px) => {
+        const list = here.filter((x) => x.kind === kind && touches(x)); if (!list.length) return '';
+        const groups = [];
+        list.forEach((x) => { const l = Math.min(box(x.a, x.b)[0], 100 - pct(px)), g = groups[groups.length - 1]; if (g && l < g.l + pct(px)) g.n.push(x); else groups.push({ l, n: [x] }); });
+        return `<div class="tl-line ${kind}">${list.map((x) => `<i class="call ${kind}${on(x)}" ${style(box(x.a, x.b))}></i>`).join('')}${
+          groups.map((g) => `<em style="left:${g.l.toFixed(3)}%">${g.n.length > 1 ? `${g.n.length} ${word.toLowerCase()}` : `${word} ${fmtTime(g.n[0].a)}`}</em>`).join('')}</div>`;
+      };
+      const [ol, ow] = box(start, end);
+      return `<div class="tl-row">${top}<div class="tl-track" data-from="${from}"><i class="oncall" ${style([ol, ow])}></i><div class="tl-line main">${paid}</div>${line('unpaid', 'Unpaid', 94)}${line('went', 'Went in', 102)}${
+        nowHere ? `<i class="now" style="left:${nowAt.toFixed(3)}%"></i>` : ''}</div>
+        <div class="tl-axis">${[0, 2, 4].map((h) => { const t = new Date(from + h * HOUR); return `<span style="left:${(h / ROW_HOURS * 100).toFixed(3)}%">${h ? '' : `${t.toLocaleDateString('en-AU', { weekday: 'short' })} `}${fmtTime(t)}</span>`; }).join('')}</div></div>`;
     };
+    const drawn = [];
+    for (let i = from0; i < count; i++) {
+      if (busy(i) || !spans.length && !live) { drawn.push(row(i)); continue; }
+      let j = i; while (j + 1 < count && !busy(j + 1)) j++;
+      const a = Math.max(start, at(i)), b = Math.min(at(j + 1), Math.max(end, a));
+      if (b > a) drawn.push(`<p class="tl-gap">${new Date(a).toLocaleDateString('en-AU', { weekday: 'short' })} ${fmtTime(a)} to ${dayKey(new Date(a)) === dayKey(new Date(b)) ? '' : `${new Date(b).toLocaleDateString('en-AU', { weekday: 'short' })} `}${fmtTime(b)}: no calls</p>`);
+      i = j;
+    }
     const picked = spans.find((x) => x.c.id === tlPick);
-    const about = (x) => `<b>${fmtTime(x.a)}</b>${x.b > x.a ? ` to ${fmtTime(x.b)}, ${fmtDur(x.b - x.a)}` : ''}. ${x.went ? 'Went in.' : x.v.paid ? `${x.v.carried ? `Ran past ${fmtTime(x.v.from)}, so paid from then` : 'Paid'}, covers you until ${fmtTime(x.v.until)}.` : `No extra pay, already covered until ${fmtTime(x.v.until)}.`}`;
-    const has = (k) => spans.some((x) => x.kind === k), key = (cls, t) => `<span><i class="${cls}"></i>${t}</span>`;
-    const spoken = `Timeline of this on-call. ${spans.map((x) => `${fmtTime(x.a)}, ${x.went ? 'went in' : x.v.paid ? `paid until ${fmtTime(x.v.until)}` : 'no extra pay'}`).join('. ') || 'No calls yet'}.`;
+    const about = (x) => `<b>${fmtTime(x.a)}</b>${x.b > x.a ? ` to ${fmtTime(x.b)}, ${fmtDur(x.b - x.a)}` : ''}. ${x.went ? 'Went in.' : x.v.paid ? `${x.v.carried ? `Ran past ${fmtTime(x.v.from)}, so paid from then` : 'Paid'}, covers you until ${fmtTime(x.v.until)}.` : `Unpaid, already covered until ${fmtTime(x.v.until)}.`}`;
+    const total = (k) => spans.filter((x) => x.kind === k).length;
+    const spoken = `Timeline of this on-call. ${spans.map((x) => `${fmtTime(x.a)}, ${x.went ? 'went in' : x.v.paid ? `paid until ${fmtTime(x.v.until)}` : 'unpaid'}`).join('. ') || 'No calls yet'}.`;
     return `${live ? `<div class="tl-next${waiting ? '' : ' ok'}"><b>${waiting ? `Next paid call from ${fmtTime(until)}` : 'A call now would be paid'}</b>
         <small>${waiting ? `In ${fmtDur(Math.ceil((until - now) / 60000) * 60000)}. A call before then is only paid if it runs past ${fmtTime(until)}.` : 'Each paid call covers at least the hour from when it starts.'}</small></div>` : ''}
-      <div role="img" aria-label="${esc(spoken)}">${rows.map(row).join('')}</div>
-      ${live && count > 2 && (tlAll || rows.length < count) ? `<button class="link small" data-act="tl-all">${tlAll ? 'Show less' : 'Show the whole on-call'}</button>` : ''}
-      <div class="tl-key">${key('oncall', 'On call')}${live ? key('now', 'Now') : ''}${has('paid') ? key('call paid', 'Paid call') + key('hour', 'Time it covers') : ''}${has('unpaid') ? key('call unpaid', 'No extra pay') : ''}${has('went') ? key('call went', 'Went in') : ''}</div>
-      ${calls.length ? `<p class="tl-about small" aria-live="polite">${picked ? about(picked) : '<span class="muted">Tap a call on the timeline for its times.</span>'}</p>` : ''}`;
+      ${calls.length ? `<div class="tl-count"><span class="paid"><b>${total('paid')}</b> paid</span><span class="unpaid"><b>${total('unpaid')}</b> unpaid</span>${total('went') ? `<span class="went"><b>${total('went')}</b> went in</span>` : ''}</div>` : ''}
+      <div role="img" aria-label="${esc(spoken)}">${drawn.join('')}</div>
+      ${short || live && tlAll && used.length > 4 ? `<button class="link small" data-act="tl-all">${tlAll ? 'Show less' : 'Show the whole on-call'}</button>` : ''}
+      ${calls.length ? `<p class="tl-about small" aria-live="polite">${picked ? about(picked) : `<span class="muted">${total('paid') ? 'The dark strip is the call, the shading is the time it’s paid for. ' : ''}Tap a call for its times.</span>`}</p>` : ''}`;
   }
   const timelineCard = (s, live) => `<section class="card tl" id="timeline" data-id="${esc(s.id)}" data-live="${live ? 1 : ''}">${timeline(s, live)}</section>`;
   function drawTimeline() {
