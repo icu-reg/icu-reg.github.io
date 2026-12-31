@@ -342,3 +342,39 @@ dialog#sheet, #sheet-form { max-height: calc(100dvh - env(safe-area-inset-top) -
 /* Options that aren't available yet (e.g. physical recall at Monash Health). */
 .choice:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(1); }
 .seg input:disabled + span { opacity: .4; }
+
+/* ---------- on-call timeline ---------- */
+.tl-next { background: var(--warn-soft); color: var(--warn-text); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; }
+.tl-next.ok { background: var(--accent-soft); color: var(--accent); }
+.tl-next b { display: block; font-size: 19px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.tl-next small { display: block; font-size: 14px; margin-top: 2px; color: var(--text); }
+.tl-row { font-variant-numeric: tabular-nums; }
+.tl-row + .tl-row { margin-top: 4px; }
+.tl-top, .tl-axis { position: relative; height: 18px; font-size: 12px; line-height: 18px; color: var(--muted); }
+.tl-top span, .tl-axis span { position: absolute; white-space: nowrap; }
+.tl-top .left { transform: translateX(-100%); }
+.tl-top span { font-weight: 700; color: var(--text); }
+.tl-top .next { color: var(--warn-text); }
+.tl-axis span { padding-left: 3px; border-left: 1px solid var(--line); }
+.tl-track { position: relative; height: 44px; border-radius: 6px; background: var(--bg); overflow: hidden; cursor: pointer; }
+.tl-track.two { height: 60px; }
+.tl-track i { position: absolute; top: 0; bottom: 0; }
+.tl-track .oncall, .tl-key .oncall { background: var(--line); }
+.tl-track .hour, .tl-key .hour { background: color-mix(in srgb, var(--accent) 38%, var(--card)); }
+.tl-track .hour { box-shadow: inset -2px 0 0 var(--card); }
+.tl-track .call { top: 9px; bottom: auto; height: 26px; min-width: 4px; border-radius: 2px; }
+.tl-track .went { top: 43px; height: 11px; }
+.tl .paid { background: var(--accent); }
+.tl .unpaid { background: var(--card); border: 1.5px solid var(--text); }
+.tl-track .unpaid { min-width: 6px; }
+.tl .went { background: var(--warn-text); }
+.tl-track .on { outline: 2px solid var(--text); outline-offset: 1px; }
+.tl-track .now { width: 2px; margin-left: -1px; background: var(--text); }
+.tl-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: 14px; color: var(--muted); }
+.tl-key span { display: inline-flex; align-items: center; gap: 6px; }
+.tl-key i { width: 14px; height: 14px; border-radius: 3px; }
+.tl-key .call { width: 7px; }
+.tl-key .now { width: 2px; border-radius: 0; background: var(--text); }
+.tl-key .went { width: 14px; height: 9px; }
+.tl-about { margin-top: 8px; min-height: 2.8em; }
+@media (max-width: 350px) { .tl-axis { font-size: 11px; } .tl-axis span { padding-left: 2px; } }

@@ -370,6 +370,7 @@
         <button class="btn primary huge" data-act="new-call" data-shift="${esc(s.id)}">+ Log a call</button>
         <button class="btn outline" data-act="end-shift">End on-call</button>
       </section>
+      ${timelineCard(s, true)}
       <h2 class="section-title">Calls this period</h2>
       ${summaryButton(s.id)}
       ${callList([...calls].reverse(), 'No calls yet.')}
@@ -411,18 +412,83 @@
       </section>`;
   }
 
+  // ---------- timeline ----------
+  // Every call drawn against the clock: 12 hours to a row, with the hour each paid call covers behind it.
+  // Uses paidInfo, so it always agrees with the pay sums and the claim form.
+  const ROW_HOURS = 12;
+  let tlPick = null, tlAll = false;
+  const paidUntil = () => Math.max(-Infinity, ...[...paidInfo().values()].map((v) => v.until ?? -Infinity));
+  function timeline(s, live) {
+    const now = Date.now(), calls = shiftCalls(s.id), info = paidInfo(), until = live ? paidUntil() : -Infinity, waiting = until > now;
+    const start = new Date(s.start).getTime(), end = s.end ? new Date(s.end).getTime() : now;
+    const spans = calls.map((c) => {
+      const a = new Date(c.time).getTime(), went = c.type === 'recall', v = info.get(c.id) || {};
+      return { c, a, b: a + (went ? physMins(c) : Number(c.duration) || 0) * 60000, went, v, kind: went ? 'went' : v.paid ? 'paid' : 'unpaid' };
+    });
+    const first = new Date(Math.min(start, ...spans.map((x) => x.a))); first.setMinutes(0, 0, 0);
+    const last = Math.max(end, now < end || live ? now : 0, waiting ? until : 0, ...spans.map((x) => Math.max(x.b, x.v.paid && !x.went ? x.v.until : 0)));
+    const base = first.getTime(), size = ROW_HOURS * HOUR, count = Math.max(1, Math.ceil((last - base) / size));
+    const nowRow = Math.floor((now - base) / size);
+    // A long on-call: the main screen shows the row for now and the one before, until asked for the rest.
+    const rows = Array.from({ length: count }, (_, i) => i).filter((i) => !live || tlAll || count <= 2 || i >= nowRow - 1 && i <= Math.max(nowRow, waiting ? Math.floor((until - base) / size) : 0));
+    const anyWent = spans.some((x) => x.went);
+    const row = (i) => {
+      const from = base + i * size, to = from + size, pc = (t) => (t - from) / size * 100;
+      const bar = (cls, a, b, extra = '') => {
+        if (a >= to || b < from || (b === from && a < from)) return '';
+        const l = Math.max(0, pc(a)), w = Math.min(100, pc(b)) - l;
+        return `<i class="${cls}" style="left:${l.toFixed(3)}%;width:${w.toFixed(3)}%"${extra}></i>`;
+      };
+      const mark = (t) => t >= from && t < to;
+      const nowHere = live && mark(now), untilHere = waiting && mark(until), nowAt = pc(now), untilAt = pc(until), edge = untilHere && untilAt > 84;
+      return `<div class="tl-row"><div class="tl-top">${nowHere && !(edge && nowAt > 60) && !(untilHere && nowAt < 12) ? `<span class="${nowAt < 12 ? '' : 'left'}" style="left:${nowAt.toFixed(3)}%">Now</span>` : ''}${
+        untilHere ? `<span class="next${edge ? ' left' : ''}" style="left:${edge ? 100 : untilAt.toFixed(3)}%">${fmtTime(until)}</span>` : ''}</div>
+        <div class="tl-track${anyWent ? ' two' : ''}" data-from="${from}">${bar('oncall', start, end)}${
+          spans.filter((x) => x.v.paid && !x.went).map((x) => bar('hour', x.v.from, x.v.until)).join('')}${
+          spans.map((x) => bar(`call ${x.kind}${tlPick === x.c.id ? ' on' : ''}`, x.a, x.b)).join('')}${
+          nowHere ? `<i class="now" style="left:${nowAt.toFixed(3)}%"></i>` : ''}</div>
+        <div class="tl-axis">${[0, 3, 6, 9].map((h) => { const t = new Date(from + h * HOUR); return `<span style="left:${h / ROW_HOURS * 100}%">${h ? '' : `${t.toLocaleDateString('en-AU', { weekday: 'short' })} `}${fmtTime(t)}</span>`; }).join('')}</div></div>`;
+    };
+    const picked = spans.find((x) => x.c.id === tlPick);
+    const about = (x) => `<b>${fmtTime(x.a)}</b>${x.b > x.a ? ` to ${fmtTime(x.b)}, ${fmtDur(x.b - x.a)}` : ''}. ${x.went ? 'Went in.' : x.v.paid ? `${x.v.carried ? `Ran past ${fmtTime(x.v.from)}, so paid from then` : 'Paid'}, covers you until ${fmtTime(x.v.until)}.` : `No extra pay, already covered until ${fmtTime(x.v.until)}.`}`;
+    const has = (k) => spans.some((x) => x.kind === k), key = (cls, t) => `<span><i class="${cls}"></i>${t}</span>`;
+    const spoken = `Timeline of this on-call. ${spans.map((x) => `${fmtTime(x.a)}, ${x.went ? 'went in' : x.v.paid ? `paid until ${fmtTime(x.v.until)}` : 'no extra pay'}`).join('. ') || 'No calls yet'}.`;
+    return `${live ? `<div class="tl-next${waiting ? '' : ' ok'}"><b>${waiting ? `Next paid call from ${fmtTime(until)}` : 'A call now would be paid'}</b>
+        <small>${waiting ? `In ${fmtDur(Math.ceil((until - now) / 60000) * 60000)}. A call before then is only paid if it runs past ${fmtTime(until)}.` : 'Each paid call covers at least the hour from when it starts.'}</small></div>` : ''}
+      <div role="img" aria-label="${esc(spoken)}">${rows.map(row).join('')}</div>
+      ${live && count > 2 && (tlAll || rows.length < count) ? `<button class="link small" data-act="tl-all">${tlAll ? 'Show less' : 'Show the whole on-call'}</button>` : ''}
+      <div class="tl-key">${key('oncall', 'On call')}${live ? key('now', 'Now') : ''}${has('paid') ? key('call paid', 'Paid call') + key('hour', 'Time it covers') : ''}${has('unpaid') ? key('call unpaid', 'No extra pay') : ''}${has('went') ? key('call went', 'Went in') : ''}</div>
+      ${calls.length ? `<p class="tl-about small" aria-live="polite">${picked ? about(picked) : '<span class="muted">Tap a call on the timeline for its times.</span>'}</p>` : ''}`;
+  }
+  const timelineCard = (s, live) => `<section class="card tl" id="timeline" data-id="${esc(s.id)}" data-live="${live ? 1 : ''}">${timeline(s, live)}</section>`;
+  function drawTimeline() {
+    const el = $('#timeline'), s = el && state.shifts.find((x) => x.id === el.dataset.id);
+    if (s) el.innerHTML = timeline(s, !!el.dataset.live);
+  }
+  // The bars are thin, so a tap picks the closest call on that row.
+  document.addEventListener('click', (e) => {
+    const track = e.target.closest('.tl-track'); if (!track) return;
+    const box = track.getBoundingClientRect(), at = Number(track.dataset.from) + (e.clientX - box.left) / box.width * ROW_HOURS * HOUR;
+    let best = null, gap = HOUR;
+    shiftCalls($('#timeline').dataset.id).forEach((c) => {
+      const a = new Date(c.time).getTime(), b = a + (c.type === 'recall' ? physMins(c) : Number(c.duration) || 0) * 60000;
+      const d = at < a ? a - at : at > b ? at - b : 0;
+      if (d < gap || (d === gap && c.type !== 'recall')) { gap = d; best = c.id; }
+    });
+    tlPick = best; drawTimeline();
+  });
+
   function startTicker() {
     const s = activeShift();
     const el = $('#elapsed');
     if (!s || !el) return;
     const tick = () => {
       const n = shiftCalls(s.id).length;
-      const until = Math.max(-Infinity, ...[...paidInfo().values()].map((v) => v.until ?? -Infinity));
-      const next = until > Date.now() ? ` · next paid call from ${fmtTime(until)}` : '';
+      const until = paidUntil(), next = until > Date.now() ? ` · next paid call from ${fmtTime(until)}` : '';
       el.textContent = `${fmtDur(Date.now() - new Date(s.start))} · ${n} call${n === 1 ? '' : 's'}${next}`;
     };
     tick();
-    ticker = setInterval(tick, 30000);
+    ticker = setInterval(() => { tick(); drawTimeline(); }, 15000);
   }
 
   function historyView() {
@@ -463,6 +529,7 @@
           </div>
         </div>
       </section>
+      ${calls.length ? timelineCard(s, false) : ''}
       ${payCard(calls, s)}
       ${isLive(s) ? '' : payslipButton()}
       <h2 class="section-title">Calls</h2>
@@ -1711,6 +1778,7 @@
       const s = state.shifts.find((x) => x.id === el.dataset.id);
       if (s) { s.sentAt = null; s.paidAt = null; save(); render(); toast('Marked as not sent'); }
     },
+    'tl-all'() { tlAll = !tlAll; drawTimeline(); },
     'edit-call'(el) {
       const c = state.calls.find((x) => x.id === el.dataset.id);
       if (c) callForm(c.shiftId, c);
